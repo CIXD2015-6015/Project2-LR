@@ -3,7 +3,7 @@ import { Orb, type OrbHandle } from "./Orb";
 import { hueSpectrumMax, initialSettings, interpretMood, tones, type MoodSettings } from "./mood";
 
 type Screen = "welcome" | "create" | "result" | "about";
-const assetPathPrefix = "/assets";
+const assetPathPrefix = `${import.meta.env.BASE_URL}assets`;
 const energyBands = [
   { label: "Low", range: "0-33", value: 0 },
   { label: "Moderate", range: "34-66", value: 50 },
