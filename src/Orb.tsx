@@ -1,8 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
-import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
-import { STLExporter } from "three/addons/exporters/STLExporter.js";
-import { applyPalette, GIFEncoder, quantize } from "gifenc";
 import { displayedHue, glbPulseDurationSeconds, interpretMood, type MoodSettings } from "./mood";
 
 const vertexShader = `
@@ -135,7 +132,8 @@ function noise3(x: number, y: number, z: number) {
   return mix(mix(row(0, 0), row(0, 1), fy), mix(row(1, 0), row(1, 1), fy), fz);
 }
 
-function exportOrbStl(settings: MoodSettings) {
+async function exportOrbStl(settings: MoodSettings) {
+  const { STLExporter } = await import("three/addons/exporters/STLExporter.js");
   const shape = THREE.MathUtils.clamp(settings.shape / 100, 0, 1);
   const energy = THREE.MathUtils.clamp(settings.energy / 100, 0, 1);
   const spike = THREE.MathUtils.smoothstep(shape, 0.48, 1);
@@ -263,7 +261,8 @@ function createOrbColorTexture(baseHue: number) {
   return texture;
 }
 
-function exportOrbGlb(settings: MoodSettings) {
+async function exportOrbGlb(settings: MoodSettings) {
+  const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
   const shape = THREE.MathUtils.clamp(settings.shape / 100, 0, 1);
   const energy = THREE.MathUtils.clamp(settings.energy / 100, 0, 1);
   const spike = THREE.MathUtils.smoothstep(shape, 0.48, 1);
@@ -463,6 +462,7 @@ async function exportOrbGif(canvas: HTMLCanvasElement, durationMs: number, fps: 
     frames.push(context.getImageData(0, 0, width, height).data);
   }
 
+  const { applyPalette, GIFEncoder, quantize } = await import("gifenc");
   const paletteInput = new Uint8Array(frames.length * width * height * 4);
   frames.forEach((frame, index) => paletteInput.set(frame, index * frame.length));
   const palette = quantize(paletteInput, 256);
@@ -483,7 +483,7 @@ async function exportOrbGif(canvas: HTMLCanvasElement, durationMs: number, fps: 
 
 export type OrbHandle = {
   capture: () => HTMLCanvasElement | null;
-  exportStl: (settings: MoodSettings) => Blob;
+  exportStl: (settings: MoodSettings) => Promise<Blob>;
   exportGlb: (settings: MoodSettings) => Promise<Blob>;
   exportGif: (durationMs: number, fps: number) => Promise<Blob>;
 };

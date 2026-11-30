@@ -233,11 +233,11 @@ export default function App() {
       setExporting(null);
     }
   };
-  const saveStl = () => {
+  const saveStl = async () => {
     setExporting("stl");
     setSaveStatus("Preparing 3D model…");
     try {
-      const blob = orb.current?.exportStl(completed);
+      const blob = await orb.current?.exportStl(completed);
       if (!blob) throw new Error("The orb geometry is not available.");
       downloadBlob(blob, "stl");
       finishExport("3D model saved. STL includes shape and energy, not hue colors.");
@@ -647,7 +647,7 @@ export default function App() {
               <button
                 className="export-option"
                 type="button"
-                onClick={saveStl}
+                onClick={() => void saveStl()}
                 disabled={exporting !== null}
               >
                 <span className="export-option-copy">
