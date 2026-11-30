@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { displayedHue, type MoodSettings } from "./mood";
 
 const vertexShader = `
@@ -107,7 +108,212 @@ void main() {
   gl_FragColor=vec4(result,1.);
 }`;
 
-export type OrbHandle = { capture: () => HTMLCanvasElement | null };
+function fract(value: number) {
+  return value - Math.floor(value);
+}
+
+function hash3(x: number, y: number, z: number) {
+  const px = fract(x * 0.3183099 + 0.1) * 17;
+  const py = fract(y * 0.3183099 + 0.2) * 17;
+  const pz = fract(z * 0.3183099 + 0.3) * 17;
+  return fract(px * py * pz * (px + py + pz));
+}
+
+function noise3(x: number, y: number, z: number) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const curve = (value: number) => value * value * (3 - 2 * value);
+  const fx = curve(fract(x));
+  const fy = curve(fract(y));
+  const fz = curve(fract(z));
+  const mix = (a: number, b: number, amount: number) => a + (b - a) * amount;
+  const row = (dz: number, dy: number) =>
+    mix(hash3(ix, iy + dy, iz + dz), hash3(ix + 1, iy + dy, iz + dz), fx);
+  return mix(mix(row(0, 0), row(0, 1), fy), mix(row(1, 0), row(1, 1), fy), fz);
+}
+
+function exportOrbStl(settings: MoodSettings) {
+  const shape = THREE.MathUtils.clamp(settings.shape / 100, 0, 1);
+  const energy = THREE.MathUtils.clamp(settings.energy / 100, 0, 1);
+  const spike = THREE.MathUtils.smoothstep(shape, 0.48, 1);
+  const geometry = new THREE.SphereGeometry(1, 128, 96);
+  const material = new THREE.MeshBasicMaterial();
+  const positions = geometry.getAttribute("position");
+
+  try {
+    for (let i = 0; i < positions.count; i += 1) {
+      const x = positions.getX(i);
+      const y = positions.getY(i);
+      const z = positions.getZ(i);
+      const organic = noise3(x * 2.8, y * 2.8, z * 2.8);
+      const folds = Math.sin(x * 6 + Math.sin(y * 5) + z * 3) * Math.cos(y * 4 - z * 3);
+      const jagged = Math.pow(Math.max(0, 1 - Math.abs(2 * noise3(x * 8, y * 8, z * 8) - 1)), 8);
+      const liquid = noise3(x * 3.4, y * 3.4, z * 3.4);
+      const fluidWave =
+        Math.sin(x * 3.2 + Math.sin(y * 2.7) + z * 2.6) * Math.cos(y * 2.4 - z * 2.1);
+      const radius =
+        1 +
+        (organic - 0.5) * (0.035 + shape * 0.68) +
+        folds * (0.012 + shape * 0.2) +
+        spike * (jagged - 0.4) * (0.36 + energy * 0.42) +
+        (liquid - 0.5) * energy * 0.48 +
+        fluidWave * energy * 0.14;
+      positions.setXYZ(i, x * radius, y * radius, z * radius);
+    }
+
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.updateMatrixWorld(true);
+    const output = new STLExporter().parse(mesh, { binary: true });
+    return new Blob([output], { type: "model/stl" });
+  } finally {
+    geometry.dispose();
+    material.dispose();
+  }
+}
+
+const videoMimeTypes = [
+  "video/webm;codecs=vp9",
+  "video/webm;codecs=vp8",
+  "video/webm",
+  "video/mp4",
+];
+
+function getVideoMimeType() {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return null;
+  }
+  return videoMimeTypes.find((mimeType) => MediaRecorder.isTypeSupported(mimeType)) ?? null;
+}
+
+function supportsCanvasRecording() {
+  return (
+    typeof HTMLCanvasElement !== "undefined" &&
+    typeof HTMLCanvasElement.prototype.captureStream === "function" &&
+    getVideoMimeType() !== null
+  );
+}
+
+async function isPlayableVideo(blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const video = document.createElement("video");
+  video.preload = "metadata";
+  video.muted = true;
+
+  try {
+    return await new Promise<boolean>((resolve) => {
+      const timeout = window.setTimeout(() => resolve(false), 3_000);
+      const finish = (playable: boolean) => {
+        window.clearTimeout(timeout);
+        resolve(playable);
+      };
+      video.onloadedmetadata = () =>
+        finish(Number.isFinite(video.duration) && video.duration > 0 && video.videoWidth > 0);
+      video.onerror = () => finish(false);
+      video.src = url;
+    });
+  } finally {
+    video.onloadedmetadata = null;
+    video.onerror = null;
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function recordOrbVideo(canvas: HTMLCanvasElement, durationMs: number) {
+  const mimeType = getVideoMimeType();
+  if (typeof canvas.captureStream !== "function" || !mimeType) {
+    throw new Error("This browser does not support canvas video recording.");
+  }
+
+  const stream = canvas.captureStream(30);
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType });
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    throw error;
+  }
+
+  const recording = new Promise<Blob>((resolve, reject) => {
+    const chunks: Blob[] = [];
+    const stopTracks = () => stream.getTracks().forEach((track) => track.stop());
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+    recorder.onerror = () => {
+      stopTracks();
+      reject(new Error("The browser could not record the Moodprint canvas."));
+    };
+    recorder.onstop = () => {
+      stopTracks();
+      const blob = new Blob(chunks, { type: recorder.mimeType || mimeType });
+      if (blob.size === 0) {
+        reject(new Error("The browser returned an empty video recording."));
+      } else {
+        resolve(blob);
+      }
+    };
+
+    try {
+      recorder.start(250);
+      window.setTimeout(() => {
+        if (recorder.state === "recording") recorder.stop();
+      }, durationMs);
+    } catch (error) {
+      stopTracks();
+      reject(error);
+    }
+  });
+  const blob = await recording;
+  if (!(await isPlayableVideo(blob))) {
+    throw new Error("The browser produced a video file that cannot be played.");
+  }
+  return blob;
+}
+
+let videoExportSupport: Promise<boolean> | undefined;
+
+export function probeOrbVideoExport() {
+  videoExportSupport ??= checkOrbVideoExport();
+  return videoExportSupport;
+}
+
+async function checkOrbVideoExport() {
+  if (!supportsCanvasRecording()) return false;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 180;
+  canvas.style.cssText = "position:fixed;left:-400px;top:0;width:320px;height:180px;";
+  const context = canvas.getContext("2d");
+  if (!context) return false;
+
+  document.body.appendChild(canvas);
+  let frame = 0;
+  const draw = () => {
+    context.fillStyle = `hsl(${frame * 13} 70% 50%)`;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    frame += 1;
+  };
+  draw();
+  const animation = window.setInterval(draw, 100);
+  try {
+    await recordOrbVideo(canvas, 900);
+    return true;
+  } finally {
+    window.clearInterval(animation);
+    canvas.remove();
+  }
+}
+
+export type OrbHandle = {
+  capture: () => HTMLCanvasElement | null;
+  exportStl: (settings: MoodSettings) => Blob;
+  recordVideo: (durationMs: number) => Promise<Blob>;
+};
 
 export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Orb(
   { settings },
@@ -118,7 +324,19 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
   const capture = useRef<() => HTMLCanvasElement | null>(() => null);
   const [error, setError] = useState(false);
   current.current = settings;
-  useImperativeHandle(ref, () => ({ capture: () => capture.current() }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      capture: () => capture.current(),
+      exportStl: exportOrbStl,
+      recordVideo: (durationMs) => {
+        const canvas = host.current?.querySelector("canvas");
+        if (!canvas) throw new Error("The 3D canvas is not available.");
+        return recordOrbVideo(canvas, durationMs);
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
     const element = host.current!;
@@ -152,12 +370,19 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     scene.add(orb);
     const fitCamera = () => {
       const aspect = Math.min(1, Math.max(camera.aspect, 0.01));
-      const radius = 1.7;
-      const distance = radius / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.22);
+      // Keep a small margin around the most deformed shape while using more of the canvas.
+      const radius = 2.35;
+      const distance = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       camera.position.z = Math.max(5.3, distance) / aspect;
     };
+    let rendererWidth = 0;
+    let rendererHeight = 0;
     const resize = () => {
       const { width, height } = element.getBoundingClientRect();
+      if (width <= 0 || height <= 0) return;
+      if (width === rendererWidth && height === rendererHeight) return;
+      rendererWidth = width;
+      rendererHeight = height;
       renderer.setSize(width, height);
       camera.aspect = width / Math.max(height, 1);
       fitCamera();
@@ -165,13 +390,14 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     };
     const observer = new ResizeObserver(resize);
     observer.observe(element);
+    window.addEventListener("resize", resize);
     resize();
 
     const canvas = renderer.domElement;
     canvas.setAttribute("aria-hidden", "true");
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const pickSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
+    const pickSphere = new THREE.Sphere(new THREE.Vector3(), 2.6);
     const contact = new THREE.Vector3();
     const previousPointer = new THREE.Vector2();
     const angularVelocity = new THREE.Vector2();
@@ -286,6 +512,8 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     let liquidPhase = 0;
     let animatedEnergy = settings.energy / 100;
     const draw = (now: number) => {
+      const bounds = element.getBoundingClientRect();
+      if (bounds.width !== rendererWidth || bounds.height !== rendererHeight) resize();
       const dt = Math.min((now - previous) / 1000, 0.05);
       previous = now;
       const s = current.current;
@@ -335,6 +563,7 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      window.removeEventListener("resize", resize);
       capture.current = () => null;
       canvas.removeEventListener("pointerdown", startDrag);
       canvas.removeEventListener("pointermove", moveDrag);

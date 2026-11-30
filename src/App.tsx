@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { Orb, type OrbHandle } from "./Orb";
+import { useEffect, useRef, useState } from "react";
+import { Orb, probeOrbVideoExport, type OrbHandle } from "./Orb";
 import { hueSpectrumMax, initialSettings, interpretMood, tones, type MoodSettings } from "./mood";
 
 type Screen = "welcome" | "create" | "result" | "about";
@@ -67,6 +67,23 @@ function BreathingLogo() {
   );
 }
 
+function downloadBlob(blob: Blob, extension: string) {
+  const date = new Date();
+  const dateStamp = [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `moodprint-${dateStamp}.${extension}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 function Slider({
   name,
   value,
@@ -114,15 +131,54 @@ export default function App() {
   const [settings, setSettings] = useState<MoodSettings>(initialSettings);
   const [completed, setCompleted] = useState<MoodSettings>(initialSettings);
   const [saveStatus, setSaveStatus] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exporting, setExporting] = useState<"png" | "stl" | "video" | null>(null);
+  const [videoAvailable, setVideoAvailable] = useState(false);
+  const [videoSupportChecked, setVideoSupportChecked] = useState(false);
   const orb = useRef<OrbHandle>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const closeExportButton = useRef<HTMLButtonElement>(null);
   const active = screen === "result" ? completed : settings;
   const mood = interpretMood(completed);
+
+  useEffect(() => {
+    let active = true;
+    void probeOrbVideoExport().then(
+      (supported) => {
+        if (!active) return;
+        setVideoAvailable(supported);
+        setVideoSupportChecked(true);
+      },
+      (error: unknown) => {
+        if (!active) return;
+        console.warn("Could not verify canvas video recording support.", error);
+        setVideoAvailable(false);
+        setVideoSupportChecked(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    closeExportButton.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || exporting !== null) return;
+      setExportMenuOpen(false);
+      requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }));
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [exportMenuOpen, exporting]);
+
   const update = (key: keyof MoodSettings, value: number | boolean) => {
     setSettings((previous) => ({ ...previous, [key]: value }));
   };
   const navigate = (next: Screen) => {
+    setExportMenuOpen(false);
     setSaveStatus("");
     setScreen(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -132,37 +188,49 @@ export default function App() {
     setCompleted({ ...settings });
     navigate("result");
   };
-  const save = async () => {
-    setSaving(true);
-    setSaveStatus("");
+  const closeExportMenu = () => {
+    if (exporting !== null) return;
+    setExportMenuOpen(false);
+    requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }));
+  };
+  const finishExport = (status: string) => {
+    setSaveStatus(status);
+    setExportMenuOpen(false);
+    requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }));
+  };
+  const savePng = async () => {
+    setExporting("png");
+    setSaveStatus("Preparing PNG image…");
     try {
       const source = orb.current?.capture();
       if (!source) throw new Error("The 3D canvas is not available.");
-      // Copy immediately so this exact animation frame survives async font loading.
       const snapshot = document.createElement("canvas");
       snapshot.width = source.width;
       snapshot.height = source.height;
-      snapshot.getContext("2d")!.drawImage(source, 0, 0);
+      const snapshotContext = snapshot.getContext("2d");
+      if (!snapshotContext) throw new Error("Could not prepare the PNG canvas.");
+      snapshotContext.drawImage(source, 0, 0);
       await document.fonts.ready;
       const image = document.createElement("canvas");
       image.width = 1200;
       image.height = 1500;
-      const ctx = image.getContext("2d")!;
+      const ctx = image.getContext("2d");
+      if (!ctx) throw new Error("Could not draw the PNG image.");
       ctx.fillStyle = "#0d0d0c";
       ctx.fillRect(0, 0, 1200, 1500);
       ctx.textAlign = "center";
       ctx.fillStyle = "#f2f1ef";
-      ctx.font = '48px "Inter:Regular", sans-serif';
+      ctx.font = '48px "Satoshi", sans-serif';
       ctx.fillText("Your Moodprint", 600, 145);
       const size = 1040;
       const ratio = Math.min(size / snapshot.width, 800 / snapshot.height);
       const width = snapshot.width * ratio;
       const height = snapshot.height * ratio;
       ctx.drawImage(snapshot, (1200 - width) / 2, 220 + (800 - height) / 2, width, height);
-      ctx.font = '44px "Inter:Regular", sans-serif';
+      ctx.font = '44px "Satoshi", sans-serif';
       ctx.fillText(mood.words.join(", "), 600, 1110, 1080);
       ctx.fillStyle = "#aaa9a7";
-      ctx.font = '24px "Inter:Regular", sans-serif';
+      ctx.font = '24px "Satoshi", sans-serif';
       ctx.fillText(
         `Shape ${completed.shape}  ·  Energy ${completed.energy}  ·  Hue ${mood.hue}°  ·  Invert ${completed.invert ? "on" : "off"}`,
         600,
@@ -175,19 +243,44 @@ export default function App() {
           "image/png",
         ),
       );
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `moodprint-${mood.words[0].toLowerCase()}-${Date.now()}.png`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setSaveStatus("Your Moodprint PNG is ready. Check your downloads.");
-    } catch {
-      setSaveStatus("Could not save your orb. Please try again in a WebGL-enabled browser.");
+      downloadBlob(blob, "png");
+      finishExport("PNG image saved.");
+    } catch (error) {
+      console.error("Could not export Moodprint as PNG.", error);
+      setSaveStatus("Could not create the PNG image. Please try again.");
     } finally {
-      setSaving(false);
+      setExporting(null);
+    }
+  };
+  const saveStl = () => {
+    setExporting("stl");
+    setSaveStatus("Preparing 3D model…");
+    try {
+      const blob = orb.current?.exportStl(completed);
+      if (!blob) throw new Error("The orb geometry is not available.");
+      downloadBlob(blob, "stl");
+      finishExport("3D model saved. STL includes shape and energy, not hue colors.");
+    } catch (error) {
+      console.error("Could not export Moodprint STL.", error);
+      setSaveStatus("Could not create the STL file. Please try again.");
+    } finally {
+      setExporting(null);
+    }
+  };
+  const saveVideo = async () => {
+    setExporting("video");
+    setSaveStatus("Recording a five-second video…");
+    try {
+      const blob = await orb.current?.recordVideo(5000);
+      if (!blob) throw new Error("The 3D canvas is not available.");
+      const extension = blob.type.includes("mp4") ? "mp4" : "webm";
+      downloadBlob(blob, extension);
+      finishExport(`Five-second ${extension.toUpperCase()} video saved.`);
+    } catch (error) {
+      console.error("Could not export Moodprint video.", error);
+      setSaveStatus("Could not record the video. Try a browser that supports canvas recording.");
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -206,21 +299,24 @@ export default function App() {
           ) : (
             <span />
           )}
-          <button
-            className="nav-arrow"
-            aria-label={
-              screen === "welcome"
-                ? "Start creating"
-                : screen === "create"
+          {screen !== "welcome" && (
+            <button
+              className="nav-arrow"
+              aria-label={
+                screen === "create"
                   ? "View your Moodprint results"
                   : screen === "result"
-                    ? "Create another Moodprint"
+                    ? "Back to start"
                     : "Start creating"
-            }
-            onClick={() => (screen === "create" ? done() : navigate("create"))}
-          >
-            <Arrow />
-          </button>
+              }
+              onClick={() => {
+                if (screen === "create") done();
+                else navigate(screen === "result" ? "welcome" : "create");
+              }}
+            >
+              <Arrow />
+            </button>
+          )}
         </nav>
         {screen === "welcome" ? (
           <h1 className="logo" ref={heading} tabIndex={-1}>
@@ -232,8 +328,7 @@ export default function App() {
           </h1>
         ) : screen === "result" ? (
           <h1 className="result-heading" ref={heading} tabIndex={-1}>
-            Your Moodprint
-            <br />
+            Your Moodprint <br />
             suggests...
           </h1>
         ) : (
@@ -315,79 +410,103 @@ export default function App() {
             Only you know how you really feel.
           </p>
           <div className="result-actions">
-            <button className="pill save-button" onClick={save} disabled={saving}>
-              {saving ? "Saving…" : "Save Moodprint"}
+            <button
+              className="pill save-button"
+              ref={saveButton}
+              onClick={() => {
+                setSaveStatus("");
+                setExportMenuOpen(true);
+              }}
+              disabled={exporting !== null}
+            >
+              Save Moodprint
             </button>
             <button className="another-button" onClick={() => navigate("create")}>
               Create Another <Arrow />
             </button>
           </div>
-          <p className="save-status" role="status">
-            {saveStatus}
-          </p>
+          {!exportMenuOpen && (
+            <p className="save-status" role="status">
+              {saveStatus}
+            </p>
+          )}
         </section>
       )}
 
       {screen === "about" && (
         <section className="about-content enter" aria-label="How Moodprint works" key="about">
           <header className="guide-intro">
-            <p className="guide-eyebrow">MOODPRINT GUIDE</p>
+            <p className="guide-eyebrow">A QUICK GUIDE</p>
+            <h2>How your settings become a reflection</h2>
             <p>
-              Moodprint turns your choices for shape, energy, and hue into an abstract 3D form and a
-              few words to reflect on. The words are suggestions, not a diagnosis or a definitive
+              Shape and energy choose the first two reflection words. Hue adds a third. The orb
+              makes your choices visible; the words are prompts, not a diagnosis or a definitive
               reading of how you feel.
             </p>
           </header>
 
-          <details className="about-panel about-disclosure" open>
+          <details className="about-panel about-disclosure guide-settings" open>
             <summary>
               <span className="about-summary-copy">
-                <strong>Read the orb</strong>
-                <span>Shape, energy, and hue</span>
+                <strong>1. Choose the orb’s qualities</strong>
+                <span>Each setting controls a different part of the visual</span>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
             <div className="about-disclosure-body about-levels">
-              <article>
-                <h3>Shape · tension</h3>
+              <article className="guide-shape">
+                <h3>
+                  Shape <span>· texture and tension</span>
+                </h3>
                 <p>
-                  <strong>0-33 Smooth:</strong> low tension; a rounded form.
+                  Changes the surface from rounded to jagged. Higher shape adds angular detail and
+                  contributes a higher-tension word.
                 </p>
                 <p>
-                  <strong>34-66 Organic:</strong> moderate tension; an uneven form.
-                </p>
-                <p>
-                  <strong>67-100 Jagged:</strong> high tension; an angular form.
-                </p>
-              </article>
-              <article>
-                <h3>Energy · activation</h3>
-                <p>
-                  Energy changes how much the surface liquifies and morphs. The orb rotates only a
-                  little faster at higher energy.
+                  <strong>0-33 Smooth</strong> · <strong>34-66 Organic</strong> ·{" "}
+                  <strong>67-100 Jagged</strong>
                 </p>
               </article>
-              <article>
-                <h3>Hue · tone</h3>
+              <article className="guide-energy">
+                <h3>
+                  Energy <span>· movement and activation</span>
+                </h3>
                 <p>
-                  Hue adds a color-related word to your result. Invert uses the complementary hue.
+                  Changes the speed and amount of the orb’s surface movement. Higher energy
+                  contributes a higher-activation word.
+                </p>
+                <p>
+                  <strong>0-33 Calm</strong> · <strong>34-66 Moderate</strong> ·{" "}
+                  <strong>67-100 Erratic</strong>
+                </p>
+              </article>
+              <article className="guide-hue">
+                <h3>
+                  Hue <span>· color and tone</span>
+                </h3>
+                <p>
+                  Sets the orb’s main color and adds a hue-family word. Invert switches to the
+                  complementary color, and the word follows that displayed hue.
+                </p>
+                <p>
+                  <strong>0-330°</strong> sweeps from red through the spectrum to pink.
                 </p>
               </article>
             </div>
           </details>
 
-          <details className="about-panel about-disclosure">
+          <details className="about-panel about-disclosure guide-combinations">
             <summary>
               <span className="about-summary-copy">
-                <strong>Shape and energy results</strong>
-                <span>See how the nine combinations map to words</span>
+                <strong>2. Combine shape + energy</strong>
+                <span>Their bands select the first two words</span>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
             <div className="about-disclosure-body">
               <p>
-                These are the two core words for each combination. Your hue adds one more
-                descriptive word.
+                Find the shape row inside an energy column. That cell shows the two core words for
+                the orb’s form and movement.
               </p>
               <div className="about-results">
                 {energyBands.map((energy) => (
@@ -415,18 +534,18 @@ export default function App() {
             </div>
           </details>
 
-          <details className="about-panel about-disclosure">
+          <details className="about-panel about-disclosure guide-hues">
             <summary>
               <span className="about-summary-copy">
-                <strong>Hue families and words</strong>
-                <span>Color ranges and the words they add</span>
+                <strong>3. Add hue’s association</strong>
+                <span>The displayed color contributes the third word</span>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
             <div className="about-disclosure-body">
               <p>
-                Jagged shape uses the last word; otherwise, Calm energy uses the first and Moderate
-                or High energy uses the middle word.
+                Each family offers three possible words. Jagged shape uses the last word; otherwise
+                Calm energy uses the first, and Moderate or Erratic energy uses the middle word.
               </p>
               <div className="about-tones">
                 {tones.map((tone) => (
@@ -442,9 +561,98 @@ export default function App() {
             </div>
           </details>
           <p className="about-disclaimer">
-            Moodprint is a personal reflection tool. Only you know how you really feel.
+            Read the three words together as a starting point for reflection. Their meaning is
+            personal; only you know how you really feel.
           </p>
         </section>
+      )}
+
+      {exportMenuOpen && screen === "result" && (
+        <div className="export-overlay">
+          <section
+            className="export-menu"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-menu-title"
+          >
+            <header className="export-menu-header">
+              <div>
+                <p className="guide-eyebrow">KEEP A COPY</p>
+                <h2 id="export-menu-title">Save Moodprint</h2>
+                <p>Choose an image, model, or short recording of your orb.</p>
+              </div>
+              <button
+                className="export-close"
+                ref={closeExportButton}
+                type="button"
+                aria-label="Close save menu"
+                onClick={closeExportMenu}
+                disabled={exporting !== null}
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            </header>
+            <div className="export-options">
+              <button
+                className="export-option"
+                type="button"
+                onClick={() => void savePng()}
+                disabled={exporting !== null}
+              >
+                <span className="export-option-copy">
+                  <strong>{exporting === "png" ? "Saving PNG…" : "PNG image"}</strong>
+                  <span>High-quality still with the orb’s visible colors.</span>
+                </span>
+                <span className="export-format">PNG</span>
+              </button>
+              <button
+                className="export-option"
+                type="button"
+                onClick={saveStl}
+                disabled={exporting !== null}
+              >
+                <span className="export-option-copy">
+                  <strong>{exporting === "stl" ? "Preparing model…" : "3D model"}</strong>
+                  <span>Static STL geometry. This format does not preserve color.</span>
+                </span>
+                <span className="export-format">STL</span>
+              </button>
+              <button className="export-option" type="button" disabled>
+                <span className="export-option-copy">
+                  <strong>Animated 3D model</strong>
+                  <span>
+                    Unavailable: shader-driven motion needs vertex animation baking for a reliable
+                    model export.
+                  </span>
+                </span>
+                <span className="export-format">Unavailable</span>
+              </button>
+              <button
+                className="export-option"
+                type="button"
+                onClick={() => void saveVideo()}
+                disabled={!videoAvailable || exporting !== null}
+              >
+                <span className="export-option-copy">
+                  <strong>{exporting === "video" ? "Recording video…" : "Video"}</strong>
+                  <span>
+                    {videoAvailable
+                      ? "Record five seconds of the animated orb."
+                      : videoSupportChecked
+                        ? "This browser could not produce a playable canvas recording."
+                        : "Checking whether this browser can record video…"}
+                  </span>
+                </span>
+                <span className="export-format">
+                  {videoAvailable ? "WebM / MP4" : videoSupportChecked ? "Unavailable" : "Checking"}
+                </span>
+              </button>
+            </div>
+            <p className="export-status" role="status">
+              {saveStatus}
+            </p>
+          </section>
+        </div>
       )}
     </main>
   );
