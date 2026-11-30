@@ -3,17 +3,27 @@ export type MoodSettings = {
   energy: number;
   hue: number;
   invert: boolean;
+  multi: boolean;
 };
 
-export const initialSettings: MoodSettings = { shape: 36, energy: 28, hue: 285, invert: false };
+export const initialSettings: MoodSettings = {
+  shape: 36,
+  energy: 28,
+  hue: 285,
+  invert: false,
+  multi: true,
+};
 // Stop at pink instead of repeating red at both ends of the spectrum.
 // Invert still rotates the actual hue by 180° around the full color wheel.
 export const hueSpectrumMax = 330;
 export const displayedHue = (s: MoodSettings) =>
   (((s.hue + (s.invert ? 180 : 0)) % 360) + 360) % 360;
+export const sliderResponse = (value: number) => {
+  const normalized = Math.min(100, Math.max(0, value)) / 100;
+  return normalized + 0.14 * Math.sin(Math.PI * normalized);
+};
 export const band = (value: number) => (value <= 33 ? 0 : value <= 66 ? 1 : 2);
-export const glbPulseDurationSeconds = (energy: number) =>
-  4 - (Math.min(100, Math.max(0, energy)) / 100) * 2;
+export const glbPulseDurationSeconds = (energy: number) => 4 - sliderResponse(energy) * 2;
 
 const categories = [
   [
@@ -162,12 +172,14 @@ export function interpretMood(settings: MoodSettings) {
     activation
   ];
   const form = ["smooth, rounded form", "organic, uneven form", "jagged, angular form"][tension];
+  const summary = `${form[0].toUpperCase()}${form.slice(1)} with ${motion}.`;
   const energyNuance = energyNuances[Math.min(9, Math.floor(settings.energy / 11))];
   const shapeNuance = shapeNuances[Math.min(9, Math.floor(settings.shape / 11))];
   return {
     words,
     hue,
     tone: tone.name,
+    summary,
     explanation: `At ${settings.energy}% energy, the ${motion} has ${energyNuance}, suggesting ${["low", "moderate", "high"][activation]} activation. At ${settings.shape}% shape, the ${form} has ${shapeNuance}, carrying ${["low", "moderate", "high"][tension]} tension. The ${tone.name} hue at ${hue}° adds ${tone.meaning}.`,
   };
 }

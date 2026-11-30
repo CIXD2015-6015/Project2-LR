@@ -7,10 +7,21 @@ const source = await readFile(new URL("../src/mood.ts", import.meta.url), "utf8"
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext },
 }).outputText;
-const { band, displayedHue, glbPulseDurationSeconds, hueSpectrumMax, interpretMood } = await import(
-  `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
-);
-const settings = (shape, energy, hue, invert = false) => ({ shape, energy, hue, invert });
+const {
+  band,
+  displayedHue,
+  glbPulseDurationSeconds,
+  hueSpectrumMax,
+  interpretMood,
+  sliderResponse,
+} = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+const settings = (shape, energy, hue, invert = false, multi = true) => ({
+  shape,
+  energy,
+  hue,
+  invert,
+  multi,
+});
 
 test("the open hue spectrum has distinct red and pink endpoints and covers every tone", () => {
   assert.equal(interpretMood(settings(50, 50, 0)).tone, "red");
@@ -40,10 +51,22 @@ test("activation and tension boundaries match the specified ranges", () => {
   }
 });
 
+test("shape and energy responses preserve endpoints and distinguish every slider value", () => {
+  const responses = Array.from({ length: 101 }, (_, value) => sliderResponse(value));
+  assert.equal(responses[0], 0);
+  assert.equal(responses[100], 1);
+  assert.ok(responses[25] > 0.34);
+  assert.ok(responses.every((response, index) => index === 0 || response > responses[index - 1]));
+  assert.equal(sliderResponse(-1), 0);
+  assert.equal(sliderResponse(101), 1);
+});
+
 test("GLB pulse duration slows with lower energy and stays within the intended range", () => {
   assert.equal(glbPulseDurationSeconds(0), 4);
-  assert.equal(glbPulseDurationSeconds(50), 3);
   assert.equal(glbPulseDurationSeconds(100), 2);
+  const durations = [0, 25, 50, 75, 100].map(glbPulseDurationSeconds);
+  assert.ok(durations.every((duration, index) => index === 0 || duration < durations[index - 1]));
+  assert.ok(Math.abs(glbPulseDurationSeconds(50) - 2.72) < 1e-10);
   assert.equal(glbPulseDurationSeconds(-1), 4);
   assert.equal(glbPulseDurationSeconds(101), 2);
 });
@@ -85,6 +108,20 @@ test("invert uses the displayed complementary hue without changing the main cate
     );
     assert.deepEqual(original, settings(85, 95, hue));
   }
+});
+
+test("turning Multi off keeps the same personalized reflection", () => {
+  for (let hue = 0; hue <= hueSpectrumMax; hue += 15) {
+    const multi = settings(48, 72, hue, false, true);
+    const single = settings(48, 72, hue, false, false);
+    assert.deepEqual(interpretMood(single), interpretMood(multi));
+  }
+});
+
+test("the result-page summary stays concise while describing form and motion", () => {
+  const result = interpretMood(settings(50, 50, 180));
+  assert.equal(result.summary, "Organic, uneven form with steady, flowing movement.");
+  assert.ok(result.summary.length < result.explanation.length);
 });
 
 test("representative low- and high-activation results differ", () => {

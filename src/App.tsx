@@ -89,15 +89,11 @@ function Slider({
   name,
   value,
   max = 100,
-  left,
-  right,
   onChange,
 }: {
   name: string;
   value: number;
   max?: number;
-  left: string;
-  right: string;
   onChange: (value: number) => void;
 }) {
   return (
@@ -116,13 +112,9 @@ function Slider({
         max={max}
         value={value}
         className={name === "Hue" ? "hue-slider" : ""}
-        aria-valuetext={`${value}${name === "Hue" ? " degrees" : `, ${left} to ${right}`}`}
+        aria-valuetext={`${value}${name === "Hue" ? " degrees" : ""}`}
         onChange={(event) => onChange(Number(event.target.value))}
       />
-      <div className="range-labels">
-        <span>{left}</span>
-        <span>{right}</span>
-      </div>
     </div>
   );
 }
@@ -212,11 +204,7 @@ export default function App() {
       ctx.fillText(mood.words.join(", "), 600, 1110, 1080);
       ctx.fillStyle = "#aaa9a7";
       ctx.font = '24px "Satoshi", sans-serif';
-      ctx.fillText(
-        `Shape ${completed.shape}  ·  Energy ${completed.energy}  ·  Hue ${mood.hue}°  ·  Invert ${completed.invert ? "on" : "off"}`,
-        600,
-        1200,
-      );
+      ctx.fillText(`${completed.shape}  ·  ${completed.energy}  ·  ${mood.hue}°`, 600, 1200);
       ctx.fillText("A personal reflection, not a diagnosis.", 600, 1350);
       const blob = await new Promise<Blob>((resolve, reject) =>
         image.toBlob(
@@ -390,37 +378,45 @@ export default function App() {
             <Slider
               name="Shape"
               value={settings.shape}
-              left="Smooth"
-              right="Jagged"
               onChange={(value) => update("shape", value)}
             />
             <Slider
               name="Energy"
               value={settings.energy}
-              left="Calm"
-              right="Erratic"
               onChange={(value) => update("energy", value)}
             />
             <Slider
               name="Hue"
               value={settings.hue}
               max={hueSpectrumMax}
-              left="Red → Pink"
-              right={`${interpretMood(settings).tone}${settings.invert ? " · inverted" : ""}`}
               onChange={(value) => update("hue", value)}
             />
             <div className="controls-footer">
-              <div className="invert-control">
-                <span id="invert-label">Invert</span>
-                <button
-                  className={`toggle ${settings.invert ? "is-on" : ""}`}
-                  role="switch"
-                  aria-checked={settings.invert}
-                  aria-labelledby="invert-label"
-                  onClick={() => update("invert", !settings.invert)}
-                >
-                  <span>{settings.invert ? "ON" : "OFF"}</span>
-                </button>
+              <div className="toggle-options">
+                <div className="invert-control">
+                  <span id="invert-label">Invert</span>
+                  <button
+                    className={`toggle ${settings.invert ? "is-on" : ""}`}
+                    role="switch"
+                    aria-checked={settings.invert}
+                    aria-labelledby="invert-label"
+                    onClick={() => update("invert", !settings.invert)}
+                  >
+                    <span>{settings.invert ? "ON" : "OFF"}</span>
+                  </button>
+                </div>
+                <div className="invert-control">
+                  <span id="multi-label">Multi</span>
+                  <button
+                    className={`toggle ${settings.multi ? "is-on" : ""}`}
+                    role="switch"
+                    aria-checked={settings.multi}
+                    aria-labelledby="multi-label"
+                    onClick={() => update("multi", !settings.multi)}
+                  >
+                    <span>{settings.multi ? "ON" : "OFF"}</span>
+                  </button>
+                </div>
               </div>
               <button className="pill done-button" onClick={done}>
                 Done
@@ -432,14 +428,15 @@ export default function App() {
 
       {screen === "result" && (
         <section className="result-content enter" key="result">
-          <h2>You are feeling:</h2>
           <p className="mood-words">{mood.words.join(", ")}</p>
-          <p className="explanation">{mood.explanation}</p>
-          <p className="disclaimer">
-            A little reflection, not a diagnosis.
-            <br />
-            Only you know how you really feel.
+          <p className="explanation">{mood.summary}</p>
+          <p
+            className="result-values"
+            aria-label={`Shape ${completed.shape}, Energy ${completed.energy}, Hue ${mood.hue} degrees`}
+          >
+            {completed.shape} · {completed.energy} · {mood.hue}°
           </p>
+          <p className="disclaimer">A personal reflection, not a diagnosis.</p>
           <div className="result-actions">
             <button
               className="pill save-button"
@@ -511,7 +508,8 @@ export default function App() {
                 </h3>
                 <p>
                   Sets the orb’s main color and adds a hue-family word. Invert switches to the
-                  complementary color, and the word follows that displayed hue.
+                  complementary color, and the word follows that displayed hue. Multi adds a second
+                  accent; turn it off for a simpler two-tone orb without changing the reflection.
                 </p>
                 <p>
                   <strong>0-330°</strong> sweeps from red through the spectrum to pink. Invert uses
@@ -545,6 +543,7 @@ export default function App() {
                         energy: energy.value,
                         hue: 0,
                         invert: false,
+                        multi: true,
                       }).words.slice(0, 2);
                       return (
                         <div className="about-result" key={shape.label}>

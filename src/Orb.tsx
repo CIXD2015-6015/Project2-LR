@@ -1,12 +1,19 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
-import { displayedHue, glbPulseDurationSeconds, interpretMood, type MoodSettings } from "./mood";
+import {
+  displayedHue,
+  glbPulseDurationSeconds,
+  interpretMood,
+  sliderResponse,
+  type MoodSettings,
+} from "./mood";
 
 const vertexShader = `
 uniform float uTime;
 uniform float uLiquidTime;
 uniform float uShape;
 uniform float uEnergy;
+uniform float uMulti;
 varying vec3 vPosition;
 varying vec3 vLocal;
 varying vec3 vSurfaceNormal;
@@ -31,13 +38,13 @@ vec3 deform(vec3 p) {
     * cos(p.y*4.0-p.z*3.0+t*.15);
   float jagged=pow(max(0.0,1.0-abs(2.0*noise(p*8.0+vec3(t*.16))-1.0)),8.0);
   float spike=smoothstep(.48,1.0,uShape);
-  float jaggedMotion=.36+uEnergy*.42;
-  float radius=1.0+(organic-.5)*(.035+uShape*.68)
-    +folds*(.012+uShape*.20)+spike*(jagged-.4)*jaggedMotion;
+  float jaggedMotion=.36+uEnergy*.46;
+  float radius=1.0+(organic-.5)*(.035+uShape*.74)
+    +folds*(.012+uShape*.22)+spike*(jagged-.4)*jaggedMotion;
   float liquid=noise(p*3.4+vec3(liquidTime*.5,liquidTime*.32,-liquidTime*.4));
   float fluidWave=sin(p.x*3.2+sin(p.y*2.7+liquidTime*.5)+p.z*2.6-liquidTime*.4)
     * cos(p.y*2.4-p.z*2.1+liquidTime*.3);
-  radius+=(liquid-.5)*uEnergy*.48+fluidWave*uEnergy*.14;
+  radius+=(liquid-.5)*uEnergy*.54+fluidWave*uEnergy*.16;
   radius+=sin(uTime*1.1)*.004;
   return p*radius;
 }
@@ -60,6 +67,7 @@ uniform float uHue;
 uniform float uTime;
 uniform float uShape;
 uniform float uEnergy;
+uniform float uMulti;
 varying vec3 vPosition;
 varying vec3 vLocal;
 varying vec3 vSurfaceNormal;
@@ -77,7 +85,8 @@ void main() {
   float warp=sin(vLocal.y*2.6+uTime*.34)+cos(vLocal.z*2.2-uTime*.27);
   float flow=sin(vLocal.x*2.8+warp*1.2+vLocal.z*1.7-uTime*.42)
     +.55*sin(vLocal.y*3.8-vLocal.z*2.1+uTime*.31);
-  float hue=uHue+flow*.1+(1.-facing)*.025+n.y*.012;
+  float hue=uHue+flow*mix(.015,.1,uMulti)
+    +(1.-facing)*mix(.012,.025,uMulti)+n.y*mix(.006,.012,uMulti);
   float redEndpoint=1.-smoothstep(.012,.08,min(uHue,1.-uHue));
   float pinkEndpoint=smoothstep(.82,.92,uHue);
   float saturation=mix(.78,.96,redEndpoint);
@@ -89,20 +98,20 @@ void main() {
   vec3 positiveAccent=hsv(vec3(uHue+.25+flow*.035,accentSaturation,brightness));
   vec3 negativeAccent=hsv(vec3(uHue-.25+flow*.035,accentSaturation,brightness));
   color=mix(color,positiveAccent,smoothstep(.35,1.1,flow)*.60);
-  color=mix(color,negativeAccent,smoothstep(.35,1.1,-flow)*.60);
+  color=mix(color,negativeAccent,smoothstep(.35,1.1,-flow)*.60*uMulti);
   float light=.25+.48*max(dot(n,normalize(vec3(-.6,.9,1.))),0.)
     +.24*max(dot(n,normalize(vec3(.8,-.3,.7))),0.);
   vec3 result=color*light;
   float softbox=pow(max(dot(r,normalize(vec3(-.65,1.1,1.7))),0.),28.);
   float ribbon=pow(max(dot(r,normalize(vec3(.8,.3,1.))),0.),45.);
   float rim=pow(1.-facing,3.);
-  result+=hsv(vec3(uHue-.02,.13,1.))*softbox*.9;
-  result+=hsv(vec3(uHue-.12,.55,1.))*ribbon*.7;
-  result+=hsv(vec3(uHue-.25,.55,1.))*rim*.42;
+  result+=hsv(vec3(uHue-.02*uMulti,.13,1.))*softbox*.9;
+  result+=hsv(vec3(uHue-.12*uMulti,.55,1.))*ribbon*.7;
+  result+=hsv(vec3(uHue-.25*uMulti,.55,1.))*rim*.42;
   float sheen=pow(max(dot(n,normalize(vec3(-.9,-.5,.65))),0.),3.);
-  result+=hsv(vec3(uHue-.29,.70,1.))*sheen*.45;
+  result+=hsv(vec3(uHue-.29*uMulti,.70,1.))*sheen*.45;
   float energyPulse=.5+.5*sin(uTime*1.35);
-  result+=hsv(vec3(uHue+.04,.58,1.))*rim*uEnergy*(.03+.12*energyPulse);
+  result+=hsv(vec3(uHue+.04*uMulti,.58,1.))*rim*uEnergy*(.03+.14*energyPulse);
   result=pow(result,vec3(.88));
   gl_FragColor=vec4(result,1.);
 }`;
@@ -134,8 +143,8 @@ function noise3(x: number, y: number, z: number) {
 
 async function exportOrbStl(settings: MoodSettings) {
   const { STLExporter } = await import("three/addons/exporters/STLExporter.js");
-  const shape = THREE.MathUtils.clamp(settings.shape / 100, 0, 1);
-  const energy = THREE.MathUtils.clamp(settings.energy / 100, 0, 1);
+  const shape = sliderResponse(settings.shape);
+  const energy = sliderResponse(settings.energy);
   const spike = THREE.MathUtils.smoothstep(shape, 0.48, 1);
   const geometry = new THREE.SphereGeometry(1, 128, 96);
   const material = new THREE.MeshBasicMaterial();
@@ -154,11 +163,11 @@ async function exportOrbStl(settings: MoodSettings) {
         Math.sin(x * 3.2 + Math.sin(y * 2.7) + z * 2.6) * Math.cos(y * 2.4 - z * 2.1);
       const radius =
         1 +
-        (organic - 0.5) * (0.035 + shape * 0.68) +
-        folds * (0.012 + shape * 0.2) +
-        spike * (jagged - 0.4) * (0.36 + energy * 0.42) +
-        (liquid - 0.5) * energy * 0.48 +
-        fluidWave * energy * 0.14;
+        (organic - 0.5) * (0.035 + shape * 0.74) +
+        folds * (0.012 + shape * 0.22) +
+        spike * (jagged - 0.4) * (0.36 + energy * 0.46) +
+        (liquid - 0.5) * energy * 0.54 +
+        fluidWave * energy * 0.16;
       positions.setXYZ(i, x * radius, y * radius, z * radius);
     }
 
@@ -199,7 +208,7 @@ function smoothSphereSeam(
   normals.needsUpdate = true;
 }
 
-function createOrbColorTexture(baseHue: number) {
+function createOrbColorTexture(baseHue: number, multi: boolean) {
   const width = 512;
   const height = 256;
   const canvas = document.createElement("canvas");
@@ -231,7 +240,11 @@ function createOrbColorTexture(baseHue: number) {
       const flow =
         Math.sin(nx * 2.8 + warp * 1.2 + nz * 1.7) + 0.55 * Math.sin(ny * 3.8 - nz * 2.1);
       const facing = Math.max(nz, 0);
-      const hue = baseHue + flow * 0.1 + (1 - facing) * 0.025 + ny * 0.012;
+      const hue =
+        baseHue +
+        flow * (multi ? 0.1 : 0.015) +
+        (1 - facing) * (multi ? 0.025 : 0.012) +
+        ny * (multi ? 0.012 : 0.006);
 
       color.setHSL(fract(hue), saturation, 0.5).multiplyScalar(brightness).convertLinearToSRGB();
       positiveAccent
@@ -243,7 +256,7 @@ function createOrbColorTexture(baseHue: number) {
         .multiplyScalar(brightness)
         .convertLinearToSRGB();
       color.lerp(positiveAccent, smoothStep(flow, 0.35, 1.1) * 0.6);
-      color.lerp(negativeAccent, smoothStep(-flow, 0.35, 1.1) * 0.6);
+      if (multi) color.lerp(negativeAccent, smoothStep(-flow, 0.35, 1.1) * 0.6);
       const offset = (y * width + x) * 4;
       image.data[offset] = Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255);
       image.data[offset + 1] = Math.round(THREE.MathUtils.clamp(color.g, 0, 1) * 255);
@@ -263,11 +276,11 @@ function createOrbColorTexture(baseHue: number) {
 
 async function exportOrbGlb(settings: MoodSettings) {
   const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
-  const shape = THREE.MathUtils.clamp(settings.shape / 100, 0, 1);
-  const energy = THREE.MathUtils.clamp(settings.energy / 100, 0, 1);
+  const shape = sliderResponse(settings.shape);
+  const energy = sliderResponse(settings.energy);
   const spike = THREE.MathUtils.smoothstep(shape, 0.48, 1);
   const displayedColor = displayedHue(settings) / 360;
-  const colorTexture = createOrbColorTexture(displayedColor);
+  const colorTexture = createOrbColorTexture(displayedColor, settings.multi);
   const geometry = new THREE.SphereGeometry(1, 64, 48);
   const sourcePositions = geometry.getAttribute("position");
   let baseNormals = geometry.getAttribute("normal");
@@ -315,11 +328,11 @@ async function exportOrbGlb(settings: MoodSettings) {
         Math.cos(py * 2.4 - pz * 2.1 + driftY * 0.3);
       const radius =
         1 +
-        (organic - 0.5) * (0.035 + shape * 0.68) +
-        folds * (0.012 + shape * 0.2) +
-        spike * (jagged - 0.4) * (0.36 + energy * 0.42) +
-        (liquid - 0.5) * energy * 0.48 +
-        fluidWave * energy * 0.14 +
+        (organic - 0.5) * (0.035 + shape * 0.74) +
+        folds * (0.012 + shape * 0.22) +
+        spike * (jagged - 0.4) * (0.36 + energy * 0.46) +
+        (liquid - 0.5) * energy * 0.54 +
+        fluidWave * energy * 0.16 +
         Math.sin(time) * 0.004;
       const offset = i * 3;
       framePositions.set([px * radius, py * radius, pz * radius], offset);
@@ -402,6 +415,7 @@ async function exportOrbGlb(settings: MoodSettings) {
         energy: settings.energy,
         hue: mood.hue,
         invert: settings.invert,
+        multi: settings.multi,
       },
       suggestion: {
         words: mood.words,
@@ -534,8 +548,9 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     const uniforms = {
       uTime: { value: 0 },
       uLiquidTime: { value: 0 },
-      uShape: { value: settings.shape / 100 },
-      uEnergy: { value: settings.energy / 100 },
+      uShape: { value: sliderResponse(settings.shape) },
+      uEnergy: { value: sliderResponse(settings.energy) },
+      uMulti: { value: settings.multi ? 1 : 0 },
       uHue: { value: displayedHue(settings) / 360 },
     };
     const geometry = new THREE.SphereGeometry(1, 128, 96);
@@ -545,7 +560,8 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     const fitCamera = () => {
       const aspect = Math.min(1, Math.max(camera.aspect, 0.01));
       // Keep a small margin around the most deformed shape while using more of the canvas.
-      const radius = 2.35;
+      const zoom = window.matchMedia("(max-width: 639px)").matches ? 1.08 : 1;
+      const radius = 2.35 / zoom;
       const distance = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       camera.position.z = Math.max(5.3, distance) / aspect;
     };
@@ -684,22 +700,28 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     let previous = performance.now();
     let phase = 0;
     let liquidPhase = 0;
-    let animatedEnergy = settings.energy / 100;
+    let animatedEnergy = sliderResponse(settings.energy);
     const draw = (now: number) => {
       const bounds = element.getBoundingClientRect();
       if (bounds.width !== rendererWidth || bounds.height !== rendererHeight) resize();
       const dt = Math.min((now - previous) / 1000, 0.05);
       previous = now;
       const s = current.current;
-      animatedEnergy = THREE.MathUtils.damp(animatedEnergy, s.energy / 100, 4, dt);
+      animatedEnergy = THREE.MathUtils.damp(animatedEnergy, sliderResponse(s.energy), 4, dt);
       const energy = animatedEnergy;
       const rate = 0.1;
       phase += dt;
       liquidPhase += dt * (0.78 + energy * (0.38 + 0.1 * energy * energy * energy));
       uniforms.uTime.value = phase;
       uniforms.uLiquidTime.value = liquidPhase;
-      uniforms.uShape.value = THREE.MathUtils.damp(uniforms.uShape.value, s.shape / 100, 14, dt);
+      uniforms.uShape.value = THREE.MathUtils.damp(
+        uniforms.uShape.value,
+        sliderResponse(s.shape),
+        14,
+        dt,
+      );
       uniforms.uEnergy.value = energy;
+      uniforms.uMulti.value = s.multi ? 1 : 0;
       uniforms.uHue.value = displayedHue(s) / 360;
       fitCamera();
       const roll = Math.sin(phase * 0.6) * 0.015;
