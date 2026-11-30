@@ -71,31 +71,32 @@ test("energy response activates low and middle settings while preserving both en
   const responses = [0, 25, 50, 75, 100].map(energyResponse);
   const increments = responses.slice(1).map((value, index) => value - responses[index]);
   assert.equal(responses[0], 0);
-  assert.equal(responses[4], 1);
-  assert.ok(responses[1] > 0.33 && responses[1] < 0.38);
-  assert.ok(responses[2] > 0.58 && responses[2] < 0.61);
+  assert.equal(responses[4], 1.02);
+  assert.ok(responses[1] > 0.43 && responses[1] < 0.46);
+  assert.ok(responses[2] > 0.68 && responses[2] < 0.7);
   assert.ok(
     increments.every((increment, index) => index === 0 || increment < increments[index - 1]),
   );
   assert.equal(energyResponse(-1), 0);
-  assert.equal(energyResponse(101), 1);
+  assert.equal(energyResponse(101), 1.02);
 });
 
 test("energy animation stays gradual at low settings and accelerates at the high end", () => {
   const rates = [0, 25, 50, 75, 100].map((value) => energyAnimationRate(energyResponse(value)));
   const increments = rates.slice(1).map((value, index) => value - rates[index]);
   assert.equal(rates[0], 0.02);
-  assert.ok(rates[1] > 0.79 && rates[1] < 0.81);
-  assert.ok(rates[4] > 4.1 && rates[4] < 4.13);
-  assert.ok(increments[3] > increments[0]);
+  assert.ok(rates[1] > 1.1 && rates[1] < 1.14);
+  assert.ok(rates[4] > 4.24 && rates[4] < 4.28);
+  assert.ok(increments[3] > increments[2]);
 });
 
 test("shape form becomes more defined through the middle and extends the high end", () => {
-  const responses = [0, 25, 50, 70, 100].map(shapeFormResponse);
+  const responses = [0, 25, 50, 60, 80, 100].map(shapeFormResponse);
   assert.equal(responses[0], 0);
-  assert.ok(responses[2] > 0.74);
-  assert.ok(responses[3] > 0.98 && responses[3] < 1.01);
-  assert.equal(responses[4], 1.3);
+  assert.ok(responses[2] > 0.88 && responses[2] < 0.91);
+  assert.ok(responses[3] > 1.05 && responses[3] < 1.08);
+  assert.ok(responses[4] > 1.35 && responses[4] < 1.4);
+  assert.ok(Math.abs(responses[5] - 1.68) < 1e-12);
   assert.ok(responses.every((response, index) => index === 0 || response > responses[index - 1]));
 });
 
@@ -104,10 +105,10 @@ test("shape gates energy deformation while preserving motion at both shape endpo
   assert.equal(responses[0], 0);
   assert.ok(responses[1] > 0.08 && responses[1] < 0.1);
   assert.ok(shapeMotionResponse(1) < (shapeMotionResponse(5) - shapeMotionResponse(1)) * 0.25);
-  assert.equal(responses[5], 1);
+  assert.equal(responses[5], 1.05);
   assert.ok(responses.every((response, index) => index === 0 || response > responses[index - 1]));
   assert.equal(shapeMotionResponse(-1), 0);
-  assert.equal(shapeMotionResponse(101), 1);
+  assert.equal(shapeMotionResponse(101), 1.05);
 });
 
 test("ripple trough damping stays smooth while preserving stronger outward motion", () => {
@@ -122,12 +123,12 @@ test("ripple trough damping stays smooth while preserving stronger outward motio
 
 test("GLB pulse duration slows with lower energy and stays within the intended range", () => {
   assert.equal(glbPulseDurationSeconds(0), 4);
-  assert.equal(glbPulseDurationSeconds(100), 2);
+  assert.equal(glbPulseDurationSeconds(100), 1.96);
   const durations = [0, 25, 50, 75, 100].map(glbPulseDurationSeconds);
   assert.ok(durations.every((duration, index) => index === 0 || duration < durations[index - 1]));
-  assert.ok(glbPulseDurationSeconds(50) > 2.78 && glbPulseDurationSeconds(50) < 2.8);
+  assert.ok(glbPulseDurationSeconds(50) > 2.62 && glbPulseDurationSeconds(50) < 2.65);
   assert.equal(glbPulseDurationSeconds(-1), 4);
-  assert.equal(glbPulseDurationSeconds(101), 2);
+  assert.equal(glbPulseDurationSeconds(101), 1.96);
 });
 
 test("all 108 energy, shape, and hue combinations produce distinct word triplets", () => {

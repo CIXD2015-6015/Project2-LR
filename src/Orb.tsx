@@ -44,8 +44,11 @@ vec3 deform(vec3 p) {
   float detailFrequency=mix(2.5,5.5,uShape);
   float detailNoise=noise(p*detailFrequency+vec3(-shapePhase*.12,shapePhase*.15,-shapePhase*.13));
   float unevenSpikes=pow(detailNoise,1.2+uShape*1.2);
+  float pinches=pow(max(1.0-detailNoise,0.0),4.0);
   float organic=(noise(p*1.8)-.5)*uShape*.06;
-  float radius=1.0+uShape*.12+form*uShape*.66+unevenSpikes*uShape*.18+organic;
+  float radius=1.0+uShape*.12+form*uShape*.66+unevenSpikes*uShape*.18
+    +organic-pinches*uShape*.1;
+  radius+=sin(liquidTime*.9)*uEnergy*(.05+uShapeMotion*.035);
   float motion=uEnergy*uShapeMotion;
   float liquid=noise(p*3.4+vec3(liquidTime*.5,liquidTime*.32,-liquidTime*.4));
   float fluidWave=sin(p.x*3.2+sin(p.y*2.7+liquidTime*.5)+p.z*2.6-liquidTime*.4)
@@ -151,7 +154,8 @@ async function exportOrbStl(settings: MoodSettings) {
   const { STLExporter } = await import("three/addons/exporters/STLExporter.js");
   const shape = shapeFormResponse(settings.shape);
   const energy = energyResponse(settings.energy);
-  const motion = energy * shapeMotionResponse(settings.shape);
+  const shapeMotion = shapeMotionResponse(settings.shape);
+  const motion = energy * shapeMotion;
   const geometry = new THREE.SphereGeometry(1, 128, 96);
   const material = new THREE.MeshBasicMaterial();
   const positions = geometry.getAttribute("position");
@@ -167,6 +171,7 @@ async function exportOrbStl(settings: MoodSettings) {
       const detailFrequency = THREE.MathUtils.lerp(2.5, 5.5, shape);
       const detailNoise = noise3(x * detailFrequency, y * detailFrequency, z * detailFrequency);
       const unevenSpikes = Math.pow(detailNoise, 1.2 + shape * 1.2);
+      const pinches = Math.pow(Math.max(1 - detailNoise, 0), 4);
       const organic = (noise3(x * 1.8, y * 1.8, z * 1.8) - 0.5) * shape * 0.06;
       const liquid = noise3(x * 3.4, y * 3.4, z * 3.4);
       const fluidWave =
@@ -177,7 +182,8 @@ async function exportOrbStl(settings: MoodSettings) {
         shape * 0.12 +
         form * shape * 0.66 +
         unevenSpikes * shape * 0.18 +
-        organic +
+        organic -
+        pinches * shape * 0.1 +
         motion * dampedRippleResponse(ripple);
       positions.setXYZ(i, x * radius, y * radius, z * radius);
     }
@@ -289,7 +295,8 @@ async function exportOrbGlb(settings: MoodSettings) {
   const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
   const shape = shapeFormResponse(settings.shape);
   const energy = energyResponse(settings.energy);
-  const motion = energy * shapeMotionResponse(settings.shape);
+  const shapeMotion = shapeMotionResponse(settings.shape);
+  const motion = energy * shapeMotion;
   const displayedColor = displayedHue(settings) / 360;
   const colorTexture = createOrbColorTexture(displayedColor, settings.multi);
   const geometry = new THREE.SphereGeometry(1, 64, 48);
@@ -336,6 +343,7 @@ async function exportOrbGlb(settings: MoodSettings) {
         pz * detailFrequency - shapePhase * 0.13,
       );
       const unevenSpikes = Math.pow(detailNoise, 1.2 + shape * 1.2);
+      const pinches = Math.pow(Math.max(1 - detailNoise, 0), 4);
       const organic = (noise3(px * 1.8, py * 1.8, pz * 1.8) - 0.5) * shape * 0.06;
       const liquid = noise3(
         px * 3.4 + driftX * 0.5,
@@ -351,9 +359,10 @@ async function exportOrbGlb(settings: MoodSettings) {
         shape * 0.12 +
         form * shape * 0.66 +
         unevenSpikes * shape * 0.18 +
-        organic +
+        organic -
+        pinches * shape * 0.1 +
         motion * dampedRippleResponse(ripple) +
-        Math.sin(time) * 0.004 * motion;
+        Math.sin(time) * energy * (0.05 + shapeMotion * 0.035);
       const offset = i * 3;
       framePositions.set([px * radius, py * radius, pz * radius], offset);
     }
@@ -733,7 +742,7 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
       animatedEnergy = THREE.MathUtils.damp(animatedEnergy, energyResponse(s.energy), 4, dt);
       const energy = animatedEnergy;
       const animationRate = energyAnimationRate(energy);
-      const rate = 0.04 + energy * 0.4;
+      const rate = 0.04 + energy * 0.9;
       phase += dt * animationRate;
       liquidPhase += dt * animationRate;
       shapePhase += dt * energy * animationRate;

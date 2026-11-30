@@ -23,14 +23,17 @@ export const sliderResponse = (value: number) => {
   const eased = normalized - 0.25 * normalized * (1 - normalized);
   return eased + 0.14 * Math.sin(Math.PI * normalized);
 };
-export const shapeFormResponse = (value: number) => sliderResponse(value) * 1.3;
-export const shapeMotionResponse = (value: number) => Math.pow(sliderResponse(value), 1.15);
+export const shapeFormResponse = (value: number) => {
+  const response = sliderResponse(value);
+  return response * (1.3 + response * 0.3) * 1.05;
+};
+export const shapeMotionResponse = (value: number) => Math.pow(sliderResponse(value), 1.15) * 1.05;
 export const dampedRippleResponse = (ripple: number) => {
   const softness = 0.01;
   return 0.65 * ripple + 0.35 * (Math.sqrt(ripple * ripple + softness * softness) - softness);
 };
 export const energyResponse = (value: number) =>
-  Math.pow(Math.min(100, Math.max(0, value)) / 100, 0.72);
+  Math.pow(Math.min(100, Math.max(0, value)) / 100, 0.58) * 1.02;
 export const energyAnimationRate = (energy: number) => 0.02 + energy * (1 + 3.1 * energy);
 export const band = (value: number) => (value <= 33 ? 0 : value <= 66 ? 1 : 2);
 export const glbPulseDurationSeconds = (energy: number) => 4 - energyResponse(energy) * 2;
