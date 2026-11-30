@@ -7,7 +7,7 @@ const source = await readFile(new URL("../src/mood.ts", import.meta.url), "utf8"
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext },
 }).outputText;
-const { band, displayedHue, hueSpectrumMax, interpretMood } = await import(
+const { band, displayedHue, glbPulseDurationSeconds, hueSpectrumMax, interpretMood } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
 );
 const settings = (shape, energy, hue, invert = false) => ({ shape, energy, hue, invert });
@@ -16,10 +16,14 @@ test("the open hue spectrum has distinct red and pink endpoints and covers every
   assert.equal(interpretMood(settings(50, 50, 0)).tone, "red");
   assert.equal(interpretMood(settings(50, 50, hueSpectrumMax)).tone, "pink");
   const tones = new Set();
+  const explanations = new Set();
   for (let hue = 0; hue <= hueSpectrumMax; hue++) {
-    tones.add(interpretMood(settings(50, 50, hue)).tone);
+    const result = interpretMood(settings(50, 50, hue));
+    tones.add(result.tone);
+    explanations.add(result.explanation);
   }
-  assert.equal(tones.size, 8);
+  assert.equal(tones.size, 12);
+  assert.equal(explanations.size, hueSpectrumMax + 1);
   assert.equal(displayedHue(settings(50, 50, hueSpectrumMax, true)), 150);
 });
 
@@ -36,9 +40,18 @@ test("activation and tension boundaries match the specified ranges", () => {
   }
 });
 
-test("all nine energy/tension categories and all eight hue families are interpreted", () => {
-  const categories = new Set();
-  const hues = [0, 30, 60, 120, 180, 220, 280, 320];
+test("GLB pulse duration slows with lower energy and stays within the intended range", () => {
+  assert.equal(glbPulseDurationSeconds(0), 4);
+  assert.equal(glbPulseDurationSeconds(50), 3);
+  assert.equal(glbPulseDurationSeconds(100), 2);
+  assert.equal(glbPulseDurationSeconds(-1), 4);
+  assert.equal(glbPulseDurationSeconds(101), 2);
+});
+
+test("all 108 energy, shape, and hue combinations produce distinct word triplets", () => {
+  const combinations = new Set();
+  const tones = new Set();
+  const hues = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
   for (const shape of [0, 50, 100]) {
     for (const energy of [0, 50, 100]) {
       for (const hue of hues) {
@@ -48,12 +61,13 @@ test("all nine energy/tension categories and all eight hue families are interpre
         assert.equal(new Set(result.words).size, 3);
         assert.ok(result.explanation.includes(result.tone));
         assert.deepEqual(result, interpretMood(input));
-        categories.add(result.words.slice(0, 2).join(", "));
+        combinations.add(result.words.join(", "));
+        tones.add(result.tone);
       }
     }
   }
-  assert.equal(categories.size, 9);
-  assert.equal(new Set(hues.map((hue) => interpretMood(settings(50, 50, hue)).tone)).size, 8);
+  assert.equal(combinations.size, 108);
+  assert.equal(tones.size, 12);
 });
 
 test("invert uses the displayed complementary hue without changing the main category", () => {
@@ -74,7 +88,7 @@ test("invert uses the displayed complementary hue without changing the main cate
 });
 
 test("representative low- and high-activation results differ", () => {
-  assert.deepEqual(interpretMood(settings(0, 0, 220)).words, ["Calm", "Content", "Peaceful"]);
+  assert.deepEqual(interpretMood(settings(0, 0, 220)).words, ["Calm", "Content", "Serene"]);
   assert.deepEqual(interpretMood(settings(100, 100, 0)).words, ["Intense", "Tense", "Agitated"]);
   assert.deepEqual(interpretMood(settings(100, 100, 60)).words, [
     "Intense",

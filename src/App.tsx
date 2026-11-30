@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Orb, probeOrbVideoExport, type OrbHandle } from "./Orb";
+import { Orb, type OrbHandle } from "./Orb";
+import { ModelPreview } from "./ModelPreview";
 import { hueSpectrumMax, initialSettings, interpretMood, tones, type MoodSettings } from "./mood";
 
 type Screen = "welcome" | "create" | "result" | "about";
@@ -130,37 +131,17 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("welcome");
   const [settings, setSettings] = useState<MoodSettings>(initialSettings);
   const [completed, setCompleted] = useState<MoodSettings>(initialSettings);
+  const [lightMode, setLightMode] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [exporting, setExporting] = useState<"png" | "stl" | "video" | null>(null);
-  const [videoAvailable, setVideoAvailable] = useState(false);
-  const [videoSupportChecked, setVideoSupportChecked] = useState(false);
+  const [exporting, setExporting] = useState<"png" | "stl" | "glb" | "gif" | null>(null);
+  const [modelPreview, setModelPreview] = useState<Blob | null>(null);
   const orb = useRef<OrbHandle>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const closeExportButton = useRef<HTMLButtonElement>(null);
   const active = screen === "result" ? completed : settings;
   const mood = interpretMood(completed);
-
-  useEffect(() => {
-    let active = true;
-    void probeOrbVideoExport().then(
-      (supported) => {
-        if (!active) return;
-        setVideoAvailable(supported);
-        setVideoSupportChecked(true);
-      },
-      (error: unknown) => {
-        if (!active) return;
-        console.warn("Could not verify canvas video recording support.", error);
-        setVideoAvailable(false);
-        setVideoSupportChecked(true);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -267,25 +248,46 @@ export default function App() {
       setExporting(null);
     }
   };
-  const saveVideo = async () => {
-    setExporting("video");
-    setSaveStatus("Recording a five-second video…");
+  const saveGlb = async () => {
+    setExporting("glb");
+    setSaveStatus("Preparing animated color model…");
     try {
-      const blob = await orb.current?.recordVideo(5000);
-      if (!blob) throw new Error("The 3D canvas is not available.");
-      const extension = blob.type.includes("mp4") ? "mp4" : "webm";
-      downloadBlob(blob, extension);
-      finishExport(`Five-second ${extension.toUpperCase()} video saved.`);
+      const blob = await orb.current?.exportGlb(completed);
+      if (!blob) throw new Error("The orb geometry is not available.");
+      downloadBlob(blob, "glb");
+      setModelPreview(blob);
+      finishExport(
+        "GLB saved. Shape and pulse reflect your settings; playback and looping depend on the viewer.",
+      );
     } catch (error) {
-      console.error("Could not export Moodprint video.", error);
-      setSaveStatus("Could not record the video. Try a browser that supports canvas recording.");
+      console.error("Could not export Moodprint as an animated GLB.", error);
+      setSaveStatus("Could not create the animated 3D model. Please try again.");
     } finally {
       setExporting(null);
     }
   };
+  const saveGif = async () => {
+    setExporting("gif");
+    setSaveStatus("Capturing a three-second looping GIF…");
+    try {
+      const blob = await orb.current?.exportGif(3000, 12);
+      if (!blob) throw new Error("The 3D canvas is not available.");
+      downloadBlob(blob, "gif");
+      finishExport("Three-second looping GIF saved.");
+    } catch (error) {
+      console.error("Could not export Moodprint as a GIF.", error);
+      setSaveStatus("Could not create the looping GIF. Please try again.");
+    } finally {
+      setExporting(null);
+    }
+  };
+  const closeModelPreview = () => {
+    setModelPreview(null);
+    requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }));
+  };
 
   return (
-    <main className={`experience screen-${screen}`}>
+    <main className={`experience screen-${screen}${lightMode ? " theme-light" : ""}`}>
       <header className="screen-header" key={`header-${screen}`}>
         <nav className="top-navigation" aria-label="Moodprint navigation">
           {screen !== "welcome" ? (
@@ -349,6 +351,35 @@ export default function App() {
           </button>
           <button className="how-it-works-link" onClick={() => navigate("about")}>
             How it works
+          </button>
+          <button
+            className="theme-toggle"
+            type="button"
+            aria-label={lightMode ? "Switch to dark mode" : "Switch to light mode"}
+            aria-pressed={lightMode}
+            onClick={() => setLightMode((previous) => !previous)}
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              {lightMode ? (
+                <path
+                  d="M20.2 15.1A8.3 8.3 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+              ) : (
+                <>
+                  <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.6" />
+                  <path
+                    d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
+            </svg>
+            <span>{lightMode ? "Dark mode" : "Light mode"}</span>
           </button>
         </div>
       )}
@@ -435,21 +466,15 @@ export default function App() {
 
       {screen === "about" && (
         <section className="about-content enter" aria-label="How Moodprint works" key="about">
-          <header className="guide-intro">
-            <p className="guide-eyebrow">A QUICK GUIDE</p>
-            <h2>How your settings become a reflection</h2>
-            <p>
-              Shape and energy choose the first two reflection words. Hue adds a third. The orb
-              makes your choices visible; the words are prompts, not a diagnosis or a definitive
-              reading of how you feel.
-            </p>
-          </header>
+          <p className="guide-overview">
+            Shape and energy set the orb’s form and motion, choosing two reflection words. Hue adds
+            a third association. Read all three together as a personal prompt, not a diagnosis.
+          </p>
 
           <details className="about-panel about-disclosure guide-settings" open>
             <summary>
               <span className="about-summary-copy">
-                <strong>1. Choose the orb’s qualities</strong>
-                <span>Each setting controls a different part of the visual</span>
+                <strong>1. Shape, energy and hue</strong>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
@@ -489,7 +514,8 @@ export default function App() {
                   complementary color, and the word follows that displayed hue.
                 </p>
                 <p>
-                  <strong>0-330°</strong> sweeps from red through the spectrum to pink.
+                  <strong>0-330°</strong> sweeps from red through the spectrum to pink. Invert uses
+                  the complementary hue on the full color wheel.
                 </p>
               </article>
             </div>
@@ -499,7 +525,6 @@ export default function App() {
             <summary>
               <span className="about-summary-copy">
                 <strong>2. Combine shape + energy</strong>
-                <span>Their bands select the first two words</span>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
@@ -538,7 +563,6 @@ export default function App() {
             <summary>
               <span className="about-summary-copy">
                 <strong>3. Add hue’s association</strong>
-                <span>The displayed color contributes the third word</span>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
@@ -579,7 +603,7 @@ export default function App() {
               <div>
                 <p className="guide-eyebrow">KEEP A COPY</p>
                 <h2 id="export-menu-title">Save Moodprint</h2>
-                <p>Choose an image, model, or short recording of your orb.</p>
+                <p>Choose a still, looping animation, or 3D model.</p>
               </div>
               <button
                 className="export-close"
@@ -608,6 +632,21 @@ export default function App() {
               <button
                 className="export-option"
                 type="button"
+                onClick={() => void saveGif()}
+                disabled={exporting !== null}
+              >
+                <span className="export-option-copy">
+                  <strong>{exporting === "gif" ? "Recording GIF…" : "Looping animation"}</strong>
+                  <span>
+                    A repeating 2D capture of the orb’s colors and shape; playback depends on the
+                    app.
+                  </span>
+                </span>
+                <span className="export-format">GIF</span>
+              </button>
+              <button
+                className="export-option"
+                type="button"
                 onClick={saveStl}
                 disabled={exporting !== null}
               >
@@ -617,35 +656,22 @@ export default function App() {
                 </span>
                 <span className="export-format">STL</span>
               </button>
-              <button className="export-option" type="button" disabled>
-                <span className="export-option-copy">
-                  <strong>Animated 3D model</strong>
-                  <span>
-                    Unavailable: shader-driven motion needs vertex animation baking for a reliable
-                    model export.
-                  </span>
-                </span>
-                <span className="export-format">Unavailable</span>
-              </button>
               <button
                 className="export-option"
                 type="button"
-                onClick={() => void saveVideo()}
-                disabled={!videoAvailable || exporting !== null}
+                onClick={() => void saveGlb()}
+                disabled={exporting !== null}
               >
                 <span className="export-option-copy">
-                  <strong>{exporting === "video" ? "Recording video…" : "Video"}</strong>
+                  <strong>
+                    {exporting === "glb" ? "Preparing model…" : "Animated color model"}
+                  </strong>
                   <span>
-                    {videoAvailable
-                      ? "Record five seconds of the animated orb."
-                      : videoSupportChecked
-                        ? "This browser could not produce a playable canvas recording."
-                        : "Checking whether this browser can record video…"}
+                    Full-color model; shape and pulse reflect your settings, while viewers control
+                    playback and looping.
                   </span>
                 </span>
-                <span className="export-format">
-                  {videoAvailable ? "WebM / MP4" : videoSupportChecked ? "Unavailable" : "Checking"}
-                </span>
+                <span className="export-format">GLB</span>
               </button>
             </div>
             <p className="export-status" role="status">
@@ -653,6 +679,14 @@ export default function App() {
             </p>
           </section>
         </div>
+      )}
+      {modelPreview && (
+        <ModelPreview
+          blob={modelPreview}
+          onClose={closeModelPreview}
+          onDownload={() => downloadBlob(modelPreview, "glb")}
+          suggestion={mood}
+        />
       )}
     </main>
   );

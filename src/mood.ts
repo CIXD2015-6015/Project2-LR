@@ -12,6 +12,8 @@ export const hueSpectrumMax = 330;
 export const displayedHue = (s: MoodSettings) =>
   (((s.hue + (s.invert ? 180 : 0)) % 360) + 360) % 360;
 export const band = (value: number) => (value <= 33 ? 0 : value <= 66 ? 1 : 2);
+export const glbPulseDurationSeconds = (energy: number) =>
+  4 - (Math.min(100, Math.max(0, energy)) / 100) * 2;
 
 const categories = [
   [
@@ -39,58 +41,111 @@ export const tones = [
       [345, 360],
     ],
     words: ["Passionate", "Fervent", "Agitated"],
-    meaning: "intensity and passion",
+    meaning: "heat and intensity",
   },
   {
     name: "orange",
     range: "15-44°",
     hueRanges: [[15, 45]],
-    words: ["Warm", "Enthusiastic", "Impassioned"],
-    meaning: "warmth and enthusiasm",
+    words: ["Sociable", "Enthusiastic", "Impassioned"],
+    meaning: "warmth and outgoing energy",
   },
   {
     name: "yellow",
     range: "45-74°",
     hueRanges: [[45, 75]],
     words: ["Optimistic", "Hopeful", "Overstimulated"],
-    meaning: "optimism and positivity",
+    meaning: "lightness and possibility",
+  },
+  {
+    name: "lime",
+    range: "75-104°",
+    hueRanges: [[75, 105]],
+    words: ["Renewed", "Inquisitive", "Unsettled"],
+    meaning: "freshness and change",
   },
   {
     name: "green",
-    range: "75-164°",
-    hueRanges: [[75, 165]],
+    range: "105-134°",
+    hueRanges: [[105, 135]],
     words: ["Grounded", "Centered", "Seeking balance"],
-    meaning: "balance and groundedness",
+    meaning: "stability and balance",
+  },
+  {
+    name: "teal",
+    range: "135-164°",
+    hueRanges: [[135, 165]],
+    words: ["Open", "Clear-minded", "Searching"],
+    meaning: "clarity and exploration",
   },
   {
     name: "cyan",
     range: "165-194°",
     hueRanges: [[165, 195]],
-    words: ["Open", "Clear-minded", "Searching"],
-    meaning: "openness and clarity",
+    words: ["Airy", "Alert", "Unanchored"],
+    meaning: "lightness and alertness",
+  },
+  {
+    name: "azure",
+    range: "195-224°",
+    hueRanges: [[195, 225]],
+    words: ["Serene", "Trusting", "Longing"],
+    meaning: "calm and openness",
   },
   {
     name: "blue",
-    range: "195-254°",
-    hueRanges: [[195, 255]],
+    range: "225-254°",
+    hueRanges: [[225, 255]],
     words: ["Peaceful", "Reflective", "Introspective"],
-    meaning: "reflection and quietness",
+    meaning: "quietness and reflection",
   },
   {
-    name: "purple",
-    range: "255-299°",
-    hueRanges: [[255, 300]],
+    name: "indigo",
+    range: "255-284°",
+    hueRanges: [[255, 285]],
+    words: ["Contemplative", "Perceptive", "Brooding"],
+    meaning: "depth and careful attention",
+  },
+  {
+    name: "violet",
+    range: "285-314°",
+    hueRanges: [[285, 315]],
     words: ["Creative", "Imaginative", "Deep-thinking"],
-    meaning: "introspection and creativity",
+    meaning: "imagination and possibility",
   },
   {
     name: "pink",
-    range: "300-344°",
-    hueRanges: [[300, 345]],
+    range: "315-344°",
+    hueRanges: [[315, 345]],
     words: ["Tender", "Affectionate", "Vulnerable"],
     meaning: "affection and softness",
   },
 ] as const;
+
+const energyNuances = [
+  "a barely perceptible pulse",
+  "a soft, settled pulse",
+  "a gentle, quiet rhythm",
+  "a steady, measured rhythm",
+  "a flowing, engaged rhythm",
+  "a lively, quickening rhythm",
+  "an active, restless rhythm",
+  "a brisk, high-energy rhythm",
+  "a fast, vivid rhythm",
+  "a rapid, propulsive rhythm",
+];
+const shapeNuances = [
+  "a nearly smooth silhouette",
+  "a softly rounded outline",
+  "a gently varied contour",
+  "subtle organic irregularity",
+  "a balanced, organic contour",
+  "a distinctly uneven surface",
+  "noticeably angular edges",
+  "a sharp, jagged outline",
+  "pronounced angular points",
+  "a strongly faceted silhouette",
+];
 
 export function interpretMood(settings: MoodSettings) {
   const activation = band(settings.energy);
@@ -107,10 +162,12 @@ export function interpretMood(settings: MoodSettings) {
     activation
   ];
   const form = ["smooth, rounded form", "organic, uneven form", "jagged, angular form"][tension];
+  const energyNuance = energyNuances[Math.min(9, Math.floor(settings.energy / 11))];
+  const shapeNuance = shapeNuances[Math.min(9, Math.floor(settings.shape / 11))];
   return {
     words,
     hue,
     tone: tone.name,
-    explanation: `Your ${motion} suggests ${["low", "moderate", "high"][activation]} activation, while the ${form} suggests ${["low", "moderate", "high"][tension]} tension. Your ${tone.name} palette adds a sense of ${tone.meaning}.`,
+    explanation: `At ${settings.energy}% energy, the ${motion} has ${energyNuance}, suggesting ${["low", "moderate", "high"][activation]} activation. At ${settings.shape}% shape, the ${form} has ${shapeNuance}, carrying ${["low", "moderate", "high"][tension]} tension. The ${tone.name} hue at ${hue}° adds ${tone.meaning}.`,
   };
 }

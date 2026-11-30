@@ -1,7 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
-import { displayedHue, type MoodSettings } from "./mood";
+import { applyPalette, GIFEncoder, quantize } from "gifenc";
+import { displayedHue, glbPulseDurationSeconds, interpretMood, type MoodSettings } from "./mood";
 
 const vertexShader = `
 uniform float uTime;
@@ -173,146 +175,317 @@ function exportOrbStl(settings: MoodSettings) {
   }
 }
 
-const videoMimeTypes = [
-  "video/webm;codecs=vp9",
-  "video/webm;codecs=vp8",
-  "video/webm",
-  "video/mp4",
-];
-
-function getVideoMimeType() {
-  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
-    return null;
-  }
-  return videoMimeTypes.find((mimeType) => MediaRecorder.isTypeSupported(mimeType)) ?? null;
+function smoothStep(value: number, lower: number, upper: number) {
+  const amount = THREE.MathUtils.clamp((value - lower) / (upper - lower), 0, 1);
+  return amount * amount * (3 - 2 * amount);
 }
 
-function supportsCanvasRecording() {
-  return (
-    typeof HTMLCanvasElement !== "undefined" &&
-    typeof HTMLCanvasElement.prototype.captureStream === "function" &&
-    getVideoMimeType() !== null
-  );
+function smoothSphereSeam(
+  geometry: THREE.BufferGeometry,
+  widthSegments: number,
+  heightSegments: number,
+) {
+  const normals = geometry.getAttribute("normal");
+  const rowLength = widthSegments + 1;
+  for (let row = 0; row <= heightSegments; row += 1) {
+    const first = row * rowLength;
+    const last = first + widthSegments;
+    const normal = new THREE.Vector3(
+      normals.getX(first) + normals.getX(last),
+      normals.getY(first) + normals.getY(last),
+      normals.getZ(first) + normals.getZ(last),
+    ).normalize();
+    normals.setXYZ(first, normal.x, normal.y, normal.z);
+    normals.setXYZ(last, normal.x, normal.y, normal.z);
+  }
+  normals.needsUpdate = true;
 }
 
-async function isPlayableVideo(blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const video = document.createElement("video");
-  video.preload = "metadata";
-  video.muted = true;
-
-  try {
-    return await new Promise<boolean>((resolve) => {
-      const timeout = window.setTimeout(() => resolve(false), 3_000);
-      const finish = (playable: boolean) => {
-        window.clearTimeout(timeout);
-        resolve(playable);
-      };
-      video.onloadedmetadata = () =>
-        finish(Number.isFinite(video.duration) && video.duration > 0 && video.videoWidth > 0);
-      video.onerror = () => finish(false);
-      video.src = url;
-    });
-  } finally {
-    video.onloadedmetadata = null;
-    video.onerror = null;
-    video.removeAttribute("src");
-    video.load();
-    URL.revokeObjectURL(url);
-  }
-}
-
-async function recordOrbVideo(canvas: HTMLCanvasElement, durationMs: number) {
-  const mimeType = getVideoMimeType();
-  if (typeof canvas.captureStream !== "function" || !mimeType) {
-    throw new Error("This browser does not support canvas video recording.");
-  }
-
-  const stream = canvas.captureStream(30);
-  let recorder: MediaRecorder;
-  try {
-    recorder = new MediaRecorder(stream, { mimeType });
-  } catch (error) {
-    stream.getTracks().forEach((track) => track.stop());
-    throw error;
-  }
-
-  const recording = new Promise<Blob>((resolve, reject) => {
-    const chunks: Blob[] = [];
-    const stopTracks = () => stream.getTracks().forEach((track) => track.stop());
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunks.push(event.data);
-    };
-    recorder.onerror = () => {
-      stopTracks();
-      reject(new Error("The browser could not record the Moodprint canvas."));
-    };
-    recorder.onstop = () => {
-      stopTracks();
-      const blob = new Blob(chunks, { type: recorder.mimeType || mimeType });
-      if (blob.size === 0) {
-        reject(new Error("The browser returned an empty video recording."));
-      } else {
-        resolve(blob);
-      }
-    };
-
-    try {
-      recorder.start(250);
-      window.setTimeout(() => {
-        if (recorder.state === "recording") recorder.stop();
-      }, durationMs);
-    } catch (error) {
-      stopTracks();
-      reject(error);
-    }
-  });
-  const blob = await recording;
-  if (!(await isPlayableVideo(blob))) {
-    throw new Error("The browser produced a video file that cannot be played.");
-  }
-  return blob;
-}
-
-let videoExportSupport: Promise<boolean> | undefined;
-
-export function probeOrbVideoExport() {
-  videoExportSupport ??= checkOrbVideoExport();
-  return videoExportSupport;
-}
-
-async function checkOrbVideoExport() {
-  if (!supportsCanvasRecording()) return false;
-
+function createOrbColorTexture(baseHue: number) {
+  const width = 512;
+  const height = 256;
   const canvas = document.createElement("canvas");
-  canvas.width = 320;
-  canvas.height = 180;
-  canvas.style.cssText = "position:fixed;left:-400px;top:0;width:320px;height:180px;";
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) return false;
+  if (!context) throw new Error("Could not prepare the 3D model color texture.");
 
-  document.body.appendChild(canvas);
-  let frame = 0;
-  const draw = () => {
-    context.fillStyle = `hsl(${frame * 13} 70% 50%)`;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    frame += 1;
-  };
-  draw();
-  const animation = window.setInterval(draw, 100);
-  try {
-    await recordOrbVideo(canvas, 900);
-    return true;
-  } finally {
-    window.clearInterval(animation);
-    canvas.remove();
+  const image = context.createImageData(width, height);
+  const color = new THREE.Color();
+  const positiveAccent = new THREE.Color();
+  const negativeAccent = new THREE.Color();
+  const redEndpoint = 1 - smoothStep(Math.min(baseHue, 1 - baseHue), 0.012, 0.08);
+  const pinkEndpoint = smoothStep(baseHue, 0.82, 0.92);
+  let saturation = THREE.MathUtils.lerp(0.78, 0.96, redEndpoint);
+  saturation = THREE.MathUtils.lerp(saturation, 0.62, pinkEndpoint);
+  let brightness = THREE.MathUtils.lerp(0.98, 0.93, redEndpoint);
+  brightness = THREE.MathUtils.lerp(brightness, 1, pinkEndpoint);
+  const accentSaturation = THREE.MathUtils.lerp(0.74, saturation, 0.75);
+
+  for (let y = 0; y < height; y += 1) {
+    const theta = (y / (height - 1)) * Math.PI;
+    for (let x = 0; x < width; x += 1) {
+      const phi = (x / (width - 1)) * Math.PI * 2;
+      const nx = -Math.cos(phi) * Math.sin(theta);
+      const ny = Math.cos(theta);
+      const nz = Math.sin(phi) * Math.sin(theta);
+      const warp = Math.sin(ny * 2.6) + Math.cos(nz * 2.2);
+      const flow =
+        Math.sin(nx * 2.8 + warp * 1.2 + nz * 1.7) + 0.55 * Math.sin(ny * 3.8 - nz * 2.1);
+      const facing = Math.max(nz, 0);
+      const hue = baseHue + flow * 0.1 + (1 - facing) * 0.025 + ny * 0.012;
+
+      color.setHSL(fract(hue), saturation, 0.5).multiplyScalar(brightness).convertLinearToSRGB();
+      positiveAccent
+        .setHSL(fract(baseHue + 0.25 + flow * 0.035), accentSaturation, 0.5)
+        .multiplyScalar(brightness)
+        .convertLinearToSRGB();
+      negativeAccent
+        .setHSL(fract(baseHue - 0.25 + flow * 0.035), accentSaturation, 0.5)
+        .multiplyScalar(brightness)
+        .convertLinearToSRGB();
+      color.lerp(positiveAccent, smoothStep(flow, 0.35, 1.1) * 0.6);
+      color.lerp(negativeAccent, smoothStep(-flow, 0.35, 1.1) * 0.6);
+      const offset = (y * width + x) * 4;
+      image.data[offset] = Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255);
+      image.data[offset + 1] = Math.round(THREE.MathUtils.clamp(color.g, 0, 1) * 255);
+      image.data[offset + 2] = Math.round(THREE.MathUtils.clamp(color.b, 0, 1) * 255);
+      image.data[offset + 3] = 255;
+    }
+    const first = y * width * 4;
+    const last = (y * width + width - 1) * 4;
+    image.data.set(image.data.subarray(first, first + 4), last);
   }
+
+  context.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function exportOrbGlb(settings: MoodSettings) {
+  const shape = THREE.MathUtils.clamp(settings.shape / 100, 0, 1);
+  const energy = THREE.MathUtils.clamp(settings.energy / 100, 0, 1);
+  const spike = THREE.MathUtils.smoothstep(shape, 0.48, 1);
+  const displayedColor = displayedHue(settings) / 360;
+  const colorTexture = createOrbColorTexture(displayedColor);
+  const geometry = new THREE.SphereGeometry(1, 64, 48);
+  const sourcePositions = geometry.getAttribute("position");
+  let baseNormals = geometry.getAttribute("normal");
+  const positionTargets: THREE.BufferAttribute[] = [];
+  const normalTargets: THREE.BufferAttribute[] = [];
+  const frameCount = 24;
+  const loopDurationSeconds = glbPulseDurationSeconds(settings.energy);
+  const frameDuration = loopDurationSeconds / frameCount;
+  const mood = interpretMood(settings);
+
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    const time = (frame / frameCount) * Math.PI * 2;
+    const driftX = Math.sin(time);
+    const driftY = Math.cos(time);
+    const driftZ = Math.sin(time * 2);
+    const framePositions = new Float32Array(sourcePositions.count * 3);
+
+    for (let i = 0; i < sourcePositions.count; i += 1) {
+      const x = sourcePositions.getX(i);
+      const y = sourcePositions.getY(i);
+      const z = sourcePositions.getZ(i);
+      const length = Math.hypot(x, y, z) || 1;
+      const px = x / length;
+      const py = y / length;
+      const pz = z / length;
+      const organic = noise3(
+        px * 2.8 + driftX * 0.24,
+        py * 2.8 + driftY * 0.13,
+        pz * 2.8 - driftZ * 0.19,
+      );
+      const folds =
+        Math.sin(px * 6 + Math.sin(py * 5 + driftY * 0.35) + pz * 3 + driftX * 0.2) *
+        Math.cos(py * 4 - pz * 3 + driftZ * 0.15);
+      const jagged = Math.pow(
+        Math.max(0, 1 - Math.abs(2 * noise3(px * 8 + driftX * 0.16, py * 8, pz * 8) - 1)),
+        8,
+      );
+      const liquid = noise3(
+        px * 3.4 + driftX * 0.5,
+        py * 3.4 + driftY * 0.32,
+        pz * 3.4 - driftZ * 0.4,
+      );
+      const fluidWave =
+        Math.sin(px * 3.2 + Math.sin(py * 2.7 + driftX * 0.5) + pz * 2.6 - driftZ * 0.4) *
+        Math.cos(py * 2.4 - pz * 2.1 + driftY * 0.3);
+      const radius =
+        1 +
+        (organic - 0.5) * (0.035 + shape * 0.68) +
+        folds * (0.012 + shape * 0.2) +
+        spike * (jagged - 0.4) * (0.36 + energy * 0.42) +
+        (liquid - 0.5) * energy * 0.48 +
+        fluidWave * energy * 0.14 +
+        Math.sin(time) * 0.004;
+      const offset = i * 3;
+      framePositions.set([px * radius, py * radius, pz * radius], offset);
+    }
+
+    if (frame === 0) {
+      geometry.setAttribute("position", new THREE.BufferAttribute(framePositions, 3));
+      geometry.computeVertexNormals();
+      geometry.normalizeNormals();
+      smoothSphereSeam(geometry, 64, 48);
+      baseNormals = geometry.getAttribute("normal");
+    }
+
+    const basePositions = geometry.getAttribute("position");
+    const positionDelta = new Float32Array(sourcePositions.count * 3);
+    for (let i = 0; i < sourcePositions.count; i += 1) {
+      positionDelta.set(
+        [
+          framePositions[i * 3] - basePositions.getX(i),
+          framePositions[i * 3 + 1] - basePositions.getY(i),
+          framePositions[i * 3 + 2] - basePositions.getZ(i),
+        ],
+        i * 3,
+      );
+    }
+    positionTargets.push(new THREE.BufferAttribute(positionDelta, 3));
+    const frameGeometry = geometry.clone();
+    frameGeometry.setAttribute("position", new THREE.BufferAttribute(framePositions, 3));
+    frameGeometry.computeVertexNormals();
+    frameGeometry.normalizeNormals();
+    smoothSphereSeam(frameGeometry, 64, 48);
+    const frameNormals = frameGeometry.getAttribute("normal");
+    const normalDelta = new Float32Array(frameNormals.count * 3);
+    for (let i = 0; i < frameNormals.count; i += 1) {
+      normalDelta.set(
+        [
+          frameNormals.getX(i) - baseNormals.getX(i),
+          frameNormals.getY(i) - baseNormals.getY(i),
+          frameNormals.getZ(i) - baseNormals.getZ(i),
+        ],
+        i * 3,
+      );
+    }
+    normalTargets.push(new THREE.BufferAttribute(normalDelta, 3));
+    frameGeometry.dispose();
+  }
+
+  geometry.morphAttributes.position = positionTargets;
+  geometry.morphAttributes.normal = normalTargets;
+  geometry.morphTargetsRelative = true;
+
+  const material = new THREE.MeshStandardMaterial({
+    map: colorTexture,
+    roughness: 0.48,
+    metalness: 0.08,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "MoodprintOrb";
+  const keyTimes = Float32Array.from(
+    { length: frameCount + 1 },
+    (_, index) => index * frameDuration,
+  );
+  const tracks = positionTargets.map(
+    (_, targetIndex) =>
+      new THREE.NumberKeyframeTrack(
+        `${mesh.name}.morphTargetInfluences[${targetIndex}]`,
+        keyTimes,
+        Float32Array.from({ length: frameCount + 1 }, (_, index) =>
+          Number(index % frameCount === targetIndex),
+        ),
+      ),
+  );
+  const animation = new THREE.AnimationClip("MoodprintPulse", frameCount * frameDuration, tracks);
+  const scene = new THREE.Scene();
+  scene.name = "Moodprint";
+  scene.userData = {
+    moodprint: {
+      settings: {
+        shape: settings.shape,
+        energy: settings.energy,
+        hue: mood.hue,
+        invert: settings.invert,
+      },
+      suggestion: {
+        words: mood.words,
+        explanation: mood.explanation,
+      },
+      animation: {
+        durationSeconds: loopDurationSeconds,
+        loop: true,
+      },
+    },
+  };
+  scene.add(mesh);
+
+  return new GLTFExporter()
+    .parseAsync(scene, { binary: true, animations: [animation] })
+    .then((result) => {
+      if (!(result instanceof ArrayBuffer)) {
+        throw new Error("The browser did not create a binary 3D model.");
+      }
+      return new Blob([result], { type: "model/gltf-binary" });
+    })
+    .finally(() => {
+      geometry.dispose();
+      material.dispose();
+      colorTexture.dispose();
+    });
+}
+
+async function exportOrbGif(canvas: HTMLCanvasElement, durationMs: number, fps: number) {
+  const width = 360;
+  const height = 360;
+  const frameDelay = Math.round(1000 / fps);
+  const frameCount = Math.max(2, Math.ceil((durationMs / 1000) * fps));
+  const capture = document.createElement("canvas");
+  capture.width = width;
+  capture.height = height;
+  const context = capture.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Could not prepare the GIF capture canvas.");
+
+  const frames: Uint8ClampedArray[] = [];
+  const startedAt = performance.now();
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    const targetTime = startedAt + frame * frameDelay;
+    const wait = targetTime - performance.now();
+    if (wait > 0) await new Promise((resolve) => window.setTimeout(resolve, wait));
+    const scale = Math.min(width / canvas.width, height / canvas.height);
+    const drawWidth = canvas.width * scale;
+    const drawHeight = canvas.height * scale;
+    context.fillStyle = "#0d0d0c";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(
+      canvas,
+      (width - drawWidth) / 2,
+      (height - drawHeight) / 2,
+      drawWidth,
+      drawHeight,
+    );
+    frames.push(context.getImageData(0, 0, width, height).data);
+  }
+
+  const paletteInput = new Uint8Array(frames.length * width * height * 4);
+  frames.forEach((frame, index) => paletteInput.set(frame, index * frame.length));
+  const palette = quantize(paletteInput, 256);
+  const gif = GIFEncoder();
+  frames.forEach((frame, index) => {
+    gif.writeFrame(applyPalette(frame, palette), width, height, {
+      palette,
+      delay: frameDelay,
+      ...(index === 0 ? { repeat: 0 } : {}),
+    });
+  });
+  gif.finish();
+  const bytes = gif.bytes();
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return new Blob([buffer], { type: "image/gif" });
 }
 
 export type OrbHandle = {
   capture: () => HTMLCanvasElement | null;
   exportStl: (settings: MoodSettings) => Blob;
-  recordVideo: (durationMs: number) => Promise<Blob>;
+  exportGlb: (settings: MoodSettings) => Promise<Blob>;
+  exportGif: (durationMs: number, fps: number) => Promise<Blob>;
 };
 
 export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Orb(
@@ -329,10 +502,11 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     () => ({
       capture: () => capture.current(),
       exportStl: exportOrbStl,
-      recordVideo: (durationMs) => {
+      exportGlb: exportOrbGlb,
+      exportGif: (durationMs, fps) => {
         const canvas = host.current?.querySelector("canvas");
         if (!canvas) throw new Error("The 3D canvas is not available.");
-        return recordOrbVideo(canvas, durationMs);
+        return exportOrbGif(canvas, durationMs, fps);
       },
     }),
     [],
