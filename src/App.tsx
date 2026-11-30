@@ -478,11 +478,11 @@ export default function App() {
             <div className="about-disclosure-body about-levels">
               <article className="guide-shape">
                 <h3>
-                  Shape <span>· texture and tension</span>
+                  Shape <span>· form and spikes</span>
                 </h3>
                 <p>
-                  Changes the surface from rounded to jagged. Higher shape adds angular detail and
-                  contributes a higher-tension word.
+                  Gradually adds rounded spikes and increases their number and definition. Shape
+                  sets the orb’s form; Energy controls how quickly it moves.
                 </p>
                 <p>
                   <strong>0-33 Smooth</strong> · <strong>34-66 Organic</strong> ·{" "}
@@ -494,8 +494,8 @@ export default function App() {
                   Energy <span>· movement and activation</span>
                 </h3>
                 <p>
-                  Changes the speed and amount of the orb’s surface movement. Higher energy
-                  contributes a higher-activation word.
+                  Sets the pace of the orb’s movement. Surface motion becomes more visible as Shape
+                  increases, and higher energy contributes a higher-activation word.
                 </p>
                 <p>
                   <strong>0-33 Calm</strong> · <strong>34-66 Moderate</strong> ·{" "}
@@ -508,8 +508,8 @@ export default function App() {
                 </h3>
                 <p>
                   Sets the orb’s main color and adds a hue-family word. Invert switches to the
-                  complementary color, and the word follows that displayed hue. Multi adds a second
-                  accent; turn it off for a simpler two-tone orb without changing the reflection.
+                  complementary color, and the word follows that displayed hue. Multi adds a third
+                  color; with it off, the second accent remains for a simpler two-tone orb.
                 </p>
                 <p>
                   <strong>0-330°</strong> sweeps from red through the spectrum to pink. Invert uses

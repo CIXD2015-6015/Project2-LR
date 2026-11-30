@@ -1,0 +1,10 @@
+{
+  "description": "Create a personalized animated 3D orb that reflects your mood, then explore a tailored interpretation and save your Moodprint as an image.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

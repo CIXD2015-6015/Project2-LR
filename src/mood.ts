@@ -20,10 +20,20 @@ export const displayedHue = (s: MoodSettings) =>
   (((s.hue + (s.invert ? 180 : 0)) % 360) + 360) % 360;
 export const sliderResponse = (value: number) => {
   const normalized = Math.min(100, Math.max(0, value)) / 100;
-  return normalized + 0.14 * Math.sin(Math.PI * normalized);
+  const eased = normalized - 0.25 * normalized * (1 - normalized);
+  return eased + 0.14 * Math.sin(Math.PI * normalized);
 };
+export const shapeFormResponse = (value: number) => sliderResponse(value) * 1.3;
+export const shapeMotionResponse = (value: number) => Math.pow(sliderResponse(value), 1.15);
+export const dampedRippleResponse = (ripple: number) => {
+  const softness = 0.01;
+  return 0.65 * ripple + 0.35 * (Math.sqrt(ripple * ripple + softness * softness) - softness);
+};
+export const energyResponse = (value: number) =>
+  Math.pow(Math.min(100, Math.max(0, value)) / 100, 0.72);
+export const energyAnimationRate = (energy: number) => 0.02 + energy * (1 + 3.1 * energy);
 export const band = (value: number) => (value <= 33 ? 0 : value <= 66 ? 1 : 2);
-export const glbPulseDurationSeconds = (energy: number) => 4 - sliderResponse(energy) * 2;
+export const glbPulseDurationSeconds = (energy: number) => 4 - energyResponse(energy) * 2;
 
 const categories = [
   [
@@ -145,16 +155,16 @@ const energyNuances = [
   "a rapid, propulsive rhythm",
 ];
 const shapeNuances = [
-  "a nearly smooth silhouette",
-  "a softly rounded outline",
-  "a gently varied contour",
-  "subtle organic irregularity",
-  "a balanced, organic contour",
-  "a distinctly uneven surface",
-  "noticeably angular edges",
-  "a sharp, jagged outline",
-  "pronounced angular points",
-  "a strongly faceted silhouette",
+  "an almost perfectly round outline",
+  "a softly rounded silhouette",
+  "a lightly rippled contour",
+  "subtle organic lobes",
+  "a gently sculpted outline",
+  "a clearly lobed silhouette",
+  "four defined organic points",
+  "deeper curves between broader lobes",
+  "sharp, tapered points",
+  "a strongly pointed silhouette",
 ];
 
 export function interpretMood(settings: MoodSettings) {
@@ -171,7 +181,7 @@ export function interpretMood(settings: MoodSettings) {
   const motion = ["slow, gentle movement", "steady, flowing movement", "fast, energetic movement"][
     activation
   ];
-  const form = ["smooth, rounded form", "organic, uneven form", "jagged, angular form"][tension];
+  const form = ["smooth, rounded form", "organic, uneven form", "pointed, sculpted form"][tension];
   const summary = `${form[0].toUpperCase()}${form.slice(1)} with ${motion}.`;
   const energyNuance = energyNuances[Math.min(9, Math.floor(settings.energy / 11))];
   const shapeNuance = shapeNuances[Math.min(9, Math.floor(settings.shape / 11))];

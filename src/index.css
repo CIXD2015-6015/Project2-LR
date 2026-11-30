@@ -790,7 +790,7 @@ input.hue-slider::-moz-range-track {
 .toggle-options {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 18px;
 }
 .invert-control {
   display: flex;
@@ -1296,7 +1296,7 @@ input.hue-slider::-moz-range-track {
     font-size: 23px;
   }
   .toggle-options {
-    gap: 6px;
+    gap: 14px;
   }
   .invert-control {
     gap: 4px;
@@ -1533,7 +1533,7 @@ input.hue-slider::-moz-range-track {
     margin-top: 7px;
   }
   .toggle-options {
-    gap: 6px;
+    gap: 14px;
   }
   .invert-control {
     gap: 4px;
