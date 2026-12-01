@@ -218,8 +218,14 @@
   height: 18px;
 }
 .theme-light {
-  background: #f5f4f1;
+  background: #ebebeb;
   color: #29272b;
+}
+.theme-light .pill {
+  border-color: #98969f;
+  background: linear-gradient(165deg, #e3e2e6 0%, #d0cfd5 50%, #bcbac2 100%);
+  color: #17141b;
+  text-shadow: none;
 }
 .theme-light .nav-arrow {
   color: #403c43;
@@ -251,7 +257,7 @@
 }
 .theme-light .controls {
   border-color: #24202b24;
-  background: #e4e2e7;
+  background: #dedde2;
   box-shadow: 0 12px 34px #241c2418;
 }
 .theme-light .slider-title label,

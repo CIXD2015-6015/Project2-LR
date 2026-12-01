@@ -13,15 +13,15 @@ export const initialSettings: MoodSettings = {
   multi: true,
   neon: true,
 };
-// Stop at pink instead of repeating red at both ends of the spectrum.
+// Keep both palettes aligned to the same hue slider range.
 export const hueSpectrumMax = 330;
-export const neonSaturationScale = (neon: boolean) => (neon ? 0.98 : 0.84);
-export const neonBrightnessScale = (neon: boolean) => (neon ? 0.99 : 0.605);
+export const neonSaturationScale = (neon: boolean) => (neon ? 0.98 : 1);
+export const neonBrightnessScale = (neon: boolean) => (neon ? 1 : 1.5);
 export const neonBrightnessCeiling = (neon: boolean) => (neon ? 1 : 0.93);
 export const neonPastelBlend = (neon: boolean) => (neon ? 0 : 0);
 export const neonGlossScale = (neon: boolean) => (neon ? 1 : 0.3);
 export const neonAccentBlendScale = (neon: boolean) => (neon ? 1 : 0.3);
-export const neonMultiAccentBlendScale = (neon: boolean) => (neon ? 1 : 0.7);
+export const neonMultiAccentBlendScale = (neon: boolean) => (neon ? 1 : 0.95);
 export const neonAccentBlendStart = (neon: boolean) => (neon ? 0.35 : 0.18);
 export const neonAccentBlendEnd = (neon: boolean) => (neon ? 1.1 : 1.25);
 export const neonMultiAccentBlendStart = (neon: boolean) => (neon ? 0.35 : 0.02);
@@ -30,33 +30,72 @@ export const neonSecondAccentHueOffset = (neon: boolean, multi: boolean) =>
   neon || multi ? 0.25 : 0.015;
 export const neonThirdAccentHueOffset = (neon: boolean, multi: boolean) =>
   neon || multi ? 0.25 : 0.14;
-export const neonAccentHueVariation = (neon: boolean) => (neon ? 0.035 : 0.01);
+export const neonAccentHueVariation = (neon: boolean) => (neon ? 0.035 : 0);
 export const neonHueFlowScale = (neon: boolean, multi: boolean) =>
   neon ? (multi ? 0.085 : 0.055) : multi ? 0.03 : 0.018;
 export const normalizeHue = (hue: number) => ((hue % 1) + 1) % 1;
-export const neonOffHueAnchors = [
-  [0, 0],
-  [30, 25],
-  [120, 120],
-  [230, 230],
-  [270, 270],
-  [330, 318],
-  [360, 360],
+export const interpolateHue = (from: number, to: number, amount: number) => {
+  const delta = normalizeHue(to - from + 0.5) - 0.5;
+  return normalizeHue(from + delta * amount);
+};
+const neonOffColorAnchors = [
+  { hue: 0, color: "#800020" },
+  { hue: 24, color: "#A8491A" },
+  { hue: 45, color: "#B58B24" },
+  { hue: 120, color: "#014421" },
+  { hue: 175, color: "#006477" },
+  { hue: 205, color: "#005080" },
+  { hue: 230, color: "#233B8B" },
+  { hue: 270, color: "#492078" },
+  { hue: 330, color: "#80164D" },
 ] as const;
-export const neonPaletteHue = (hue: number, neon: boolean) => {
-  const normalizedHue = normalizeHue(hue);
-  if (neon) return normalizedHue;
-
-  const degrees = normalizedHue * 360;
-  for (let index = 1; index < neonOffHueAnchors.length; index += 1) {
-    const [upperInput, upperOutput] = neonOffHueAnchors[index];
-    if (degrees <= upperInput) {
-      const [lowerInput, lowerOutput] = neonOffHueAnchors[index - 1];
-      const progress = (degrees - lowerInput) / (upperInput - lowerInput);
-      return (lowerOutput + (upperOutput - lowerOutput) * progress) / 360;
+const srgbToLinear = (channel: number) =>
+  channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+const hexToHsv = (hex: string): [number, number, number] => {
+  const red = srgbToLinear(Number.parseInt(hex.slice(1, 3), 16) / 255);
+  const green = srgbToLinear(Number.parseInt(hex.slice(3, 5), 16) / 255);
+  const blue = srgbToLinear(Number.parseInt(hex.slice(5, 7), 16) / 255);
+  const maximum = Math.max(red, green, blue);
+  const minimum = Math.min(red, green, blue);
+  const delta = maximum - minimum;
+  let hue = 0;
+  if (delta !== 0) {
+    if (maximum === red) hue = 60 * (((green - blue) / delta) % 6);
+    else if (maximum === green) hue = 60 * ((blue - red) / delta + 2);
+    else hue = 60 * ((red - green) / delta + 4);
+    if (hue < 0) hue += 360;
+  }
+  return [hue / 360, maximum === 0 ? 0 : delta / maximum, maximum];
+};
+let previousPaletteHue = 0;
+export const neonOffPaletteStops = neonOffColorAnchors.map(({ hue, color }) => {
+  const [rawHue, saturation, value] = hexToHsv(color);
+  let unwrappedHue = rawHue;
+  while (unwrappedHue < previousPaletteHue) unwrappedHue += 1;
+  previousPaletteHue = unwrappedHue;
+  return { hue, color, hsv: [unwrappedHue, saturation, value] as const };
+});
+export const neonOffPaletteHsv = (hueDegrees: number): [number, number, number] => {
+  const boundedHue = Math.min(hueSpectrumMax, Math.max(0, hueDegrees));
+  for (let index = 1; index < neonOffPaletteStops.length; index += 1) {
+    const upper = neonOffPaletteStops[index];
+    if (boundedHue <= upper.hue) {
+      const lower = neonOffPaletteStops[index - 1];
+      const progress = (boundedHue - lower.hue) / (upper.hue - lower.hue);
+      const hue = interpolateHue(lower.hsv[0], upper.hsv[0], progress);
+      const saturation = lower.hsv[1] + (upper.hsv[1] - lower.hsv[1]) * progress;
+      const value = lower.hsv[2] + (upper.hsv[2] - lower.hsv[2]) * progress;
+      return [normalizeHue(hue), saturation, value];
     }
   }
-  return normalizedHue;
+  const last = neonOffPaletteStops[neonOffPaletteStops.length - 1].hsv;
+  return [normalizeHue(last[0]), last[1], last[2]];
+};
+export const wrapNeonOffHue = (hueDegrees: number) =>
+  ((hueDegrees % hueSpectrumMax) + hueSpectrumMax) % hueSpectrumMax;
+export const neonPaletteHue = (hue: number, neon: boolean) => {
+  const normalizedHue = normalizeHue(hue);
+  return neon ? normalizedHue : neonOffPaletteHsv(Math.min(hueSpectrumMax, normalizedHue * 360))[0];
 };
 export const sliderResponse = (value: number) => {
   const normalized = Math.min(100, Math.max(0, value)) / 100;

@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Orb, type OrbHandle } from "./Orb";
 import { ModelPreview } from "./ModelPreview";
-import { hueSpectrumMax, initialSettings, interpretMood, tones, type MoodSettings } from "./mood";
+import {
+  hueSpectrumMax,
+  initialSettings,
+  interpretMood,
+  neonOffPaletteStops,
+  tones,
+  type MoodSettings,
+} from "./mood";
 
 type Screen = "welcome" | "create" | "result" | "about";
 const assetPathPrefix = `${import.meta.env.BASE_URL}assets`;
+const neonOffSpectrum = `linear-gradient(to right, ${neonOffPaletteStops
+  .map(({ hue, color }) => `${color} ${(hue / hueSpectrumMax) * 100}%`)
+  .join(", ")})`;
 const emotionSteps = Array.from({ length: 10 }, (_, index) => {
   const value = index * 10;
   return {
@@ -278,7 +288,10 @@ export default function App() {
   };
 
   return (
-    <main className={`experience screen-${screen}${lightMode ? " theme-light" : ""}`}>
+    <main
+      className={`experience screen-${screen}${lightMode ? " theme-light" : ""}`}
+      style={!settings.neon ? ({ "--spectrum": neonOffSpectrum } as CSSProperties) : undefined}
+    >
       <header className="screen-header" key={`header-${screen}`}>
         <nav className="top-navigation" aria-label="Moodprint navigation">
           {screen !== "welcome" ? (
@@ -503,8 +516,8 @@ export default function App() {
               </article>
               <article className="guide-neon">
                 <p>
-                  Neon on keeps colors vivid. Turning it off uses deeper, earthier shades with
-                  softer highlights; it also changes the Energy word. It never adds a fourth word.
+                  Neon off maps Hue across a saturated jewel-tone palette. Neon on restores brighter
+                  electric colors; it also changes the Energy word. It never adds a fourth word.
                 </p>
               </article>
             </div>
