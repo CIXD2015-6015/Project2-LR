@@ -34,6 +34,7 @@ const {
   neonMultiAccentBlendScale,
   neonMultiAccentBlendStart,
   neonOffPaletteHsv,
+  neonOffHueBrightnessScale,
   neonOffPaletteStops,
   neonPaletteHue,
   interpolateHue,
@@ -145,7 +146,7 @@ test("Neon and Multi nuance all three words without adding a fourth", () => {
   assert.ok(neonSaturationScale(false) > neonSaturationScale(true));
   assert.equal(neonSaturationScale(false), 1);
   assert.equal(neonBrightnessScale(true), 1);
-  assert.ok(neonBrightnessScale(false) > 1 && neonBrightnessScale(false) < 1.6);
+  assert.ok(neonBrightnessScale(false) > 1 && neonBrightnessScale(false) < 2.5);
   assert.ok(neonBrightnessCeiling(false) <= 0.93);
   assert.equal(neonPastelBlend(true), 0);
   assert.equal(neonPastelBlend(false), 0);
@@ -235,7 +236,7 @@ test("Neon off uses the jewel-tone swatches and keeps the hue slider ordered", (
   );
   assert.ok(hues.every((hue) => Math.abs(neonPaletteHue(hue, true) - hue) < 1e-12));
   assert.equal(neonSaturationScale(false), 1);
-  assert.equal(neonBrightnessScale(false), 1.5);
+  assert.equal(neonBrightnessScale(false), 2.4);
   assert.ok(neonGlossScale(false) < neonGlossScale(true));
   assert.ok(neonAccentBlendScale(false) < neonAccentBlendScale(true));
 });
@@ -245,6 +246,23 @@ test("hue transitions take the short path across the red seam", () => {
     Math.round(interpolateHue(0, 356 / 360, index / 4) * 360),
   );
   assert.deepEqual(transition, [0, 359, 358, 357, 356]);
+});
+
+test("Neon-off warm trim and transition-range lift fade smoothly", () => {
+  assert.equal(neonOffHueBrightnessScale(0), 0.99);
+  assert.equal(neonOffHueBrightnessScale(24), 0.99);
+  assert.equal(neonOffHueBrightnessScale(45), 0.97);
+  assert.ok(neonOffHueBrightnessScale(60) > 0.98);
+  assert.ok(neonOffHueBrightnessScale(80) > 1);
+  assert.ok(neonOffHueBrightnessScale(100) > neonOffHueBrightnessScale(80));
+  assert.ok(neonOffHueBrightnessScale(105) > 3.5);
+  assert.ok(Math.abs(neonOffHueBrightnessScale(120) - 3.53) < 1e-12);
+  assert.ok(Math.abs(neonOffHueBrightnessScale(130) - 3.53) < 1e-12);
+  assert.ok(neonOffHueBrightnessScale(145) > 1);
+  assert.equal(neonOffHueBrightnessScale(150), 1);
+  assert.equal(neonOffHueBrightnessScale(52.5), 0.975);
+  assert.ok(neonOffHueBrightnessScale(65) > 0.99);
+  assert.ok(neonOffHueBrightnessScale(65) < 1);
 });
 
 test("Neon-off palette hue remains smooth across the hue slider", () => {

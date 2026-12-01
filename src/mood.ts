@@ -16,7 +16,7 @@ export const initialSettings: MoodSettings = {
 // Keep both palettes aligned to the same hue slider range.
 export const hueSpectrumMax = 330;
 export const neonSaturationScale = (neon: boolean) => (neon ? 0.98 : 1);
-export const neonBrightnessScale = (neon: boolean) => (neon ? 1 : 1.5);
+export const neonBrightnessScale = (neon: boolean) => (neon ? 1 : 2.4);
 export const neonBrightnessCeiling = (neon: boolean) => (neon ? 1 : 0.93);
 export const neonPastelBlend = (neon: boolean) => (neon ? 0 : 0);
 export const neonGlossScale = (neon: boolean) => (neon ? 1 : 0.3);
@@ -33,6 +33,20 @@ export const neonThirdAccentHueOffset = (neon: boolean, multi: boolean) =>
 export const neonAccentHueVariation = (neon: boolean) => (neon ? 0.035 : 0);
 export const neonHueFlowScale = (neon: boolean, multi: boolean) =>
   neon ? (multi ? 0.085 : 0.055) : multi ? 0.03 : 0.018;
+export const neonOffWarmHueDimStart = 45;
+export const neonOffWarmHueDimEnd = 60;
+export const neonOffHueBrightnessScale = (hueDegrees: number) => {
+  const smoothProgress = (start: number, end: number) => {
+    const progress = Math.min(1, Math.max(0, (hueDegrees - start) / (end - start)));
+    return progress * progress * (3 - 2 * progress);
+  };
+  const warmHueDim = 0.01 * (1 - smoothProgress(neonOffWarmHueDimStart, neonOffWarmHueDimEnd));
+  const yellowHueDim = 0.02 * smoothProgress(35, 45) * (1 - smoothProgress(55, 75));
+  const transitionHueLift = 0.025 * smoothProgress(55, 120) * (1 - smoothProgress(130, 145));
+  const greenHueLift = 0.005 * smoothProgress(110, 120) * (1 - smoothProgress(130, 145));
+  const greenCyanLift = 2.5 * smoothProgress(85, 105) * (1 - smoothProgress(135, 150));
+  return 1 - warmHueDim - yellowHueDim + transitionHueLift + greenHueLift + greenCyanLift;
+};
 export const normalizeHue = (hue: number) => ((hue % 1) + 1) % 1;
 export const interpolateHue = (from: number, to: number, amount: number) => {
   const delta = normalizeHue(to - from + 0.5) - 0.5;
