@@ -5,15 +5,18 @@ import { hueSpectrumMax, initialSettings, interpretMood, tones, type MoodSetting
 
 type Screen = "welcome" | "create" | "result" | "about";
 const assetPathPrefix = `${import.meta.env.BASE_URL}assets`;
-const energyBands = [
-  { label: "Low", range: "0-33", value: 0 },
-  { label: "Moderate", range: "34-66", value: 50 },
-  { label: "High", range: "67-100", value: 100 },
-];
-const shapeBands = [
-  { label: "Smooth", range: "0-33", value: 0 },
-  { label: "Organic", range: "34-66", value: 50 },
-  { label: "Jagged", range: "67-100", value: 100 },
+const emotionSteps = Array.from({ length: 10 }, (_, index) => {
+  const value = index * 10;
+  return {
+    value,
+    range: value === 90 ? "90-100" : `${value}-${value + 9}`,
+  };
+});
+const paletteModes = [
+  { neon: true, multi: true, label: "Neon ON · Multi ON" },
+  { neon: true, multi: false, label: "Neon ON · Multi OFF" },
+  { neon: false, multi: true, label: "Neon OFF · Multi ON" },
+  { neon: false, multi: false, label: "Neon OFF · Multi OFF" },
 ];
 
 function Arrow({ back = false }: { back?: boolean }) {
@@ -393,19 +396,19 @@ export default function App() {
             />
             <div className="controls-footer">
               <div className="toggle-options">
-                <div className="invert-control">
-                  <span id="invert-label">Invert</span>
+                <div className="setting-control">
+                  <span id="neon-label">Neon</span>
                   <button
-                    className={`toggle ${settings.invert ? "is-on" : ""}`}
+                    className={`toggle ${settings.neon ? "is-on" : ""}`}
                     role="switch"
-                    aria-checked={settings.invert}
-                    aria-labelledby="invert-label"
-                    onClick={() => update("invert", !settings.invert)}
+                    aria-checked={settings.neon}
+                    aria-labelledby="neon-label"
+                    onClick={() => update("neon", !settings.neon)}
                   >
-                    <span>{settings.invert ? "ON" : "OFF"}</span>
+                    <span>{settings.neon ? "ON" : "OFF"}</span>
                   </button>
                 </div>
-                <div className="invert-control">
+                <div className="setting-control">
                   <span id="multi-label">Multi</span>
                   <button
                     className={`toggle ${settings.multi ? "is-on" : ""}`}
@@ -464,56 +467,45 @@ export default function App() {
       {screen === "about" && (
         <section className="about-content enter" aria-label="How Moodprint works" key="about">
           <p className="guide-overview">
-            Shape and energy set the orb’s form and motion, choosing two reflection words. Hue adds
-            a third association. Read all three together as a personal prompt, not a diagnosis.
+            Energy and Shape each choose a reflection word that shifts in 10-point steps. Hue adds a
+            color association. Neon and Multi also nuance the existing words and palette; the result
+            always has three words. Read them as a personal prompt, not a diagnosis.
           </p>
 
           <details className="about-panel about-disclosure guide-settings" open>
             <summary>
               <span className="about-summary-copy">
-                <strong>1. Shape, energy and hue</strong>
+                <strong>1. Shape, energy, hue and Neon</strong>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
             <div className="about-disclosure-body about-levels">
               <article className="guide-shape">
-                <h3>
-                  Shape <span>· form and spikes</span>
-                </h3>
                 <p>
-                  Gradually adds rounded spikes and increases their number and definition. Shape
-                  sets the orb’s form; Energy controls how quickly it moves.
-                </p>
-                <p>
-                  <strong>0-33 Smooth</strong> · <strong>34-66 Organic</strong> ·{" "}
-                  <strong>67-100 Jagged</strong>
+                  Adds rounded spikes, then increases their number and definition. Its reflection
+                  word shifts every 10 points as the form changes; Multi gives it a more layered or
+                  unified reading.
                 </p>
               </article>
               <article className="guide-energy">
-                <h3>
-                  Energy <span>· movement and activation</span>
-                </h3>
                 <p>
                   Sets the pace of the orb’s movement. Surface motion becomes more visible as Shape
-                  increases, and higher energy contributes a higher-activation word.
-                </p>
-                <p>
-                  <strong>0-33 Calm</strong> · <strong>34-66 Moderate</strong> ·{" "}
-                  <strong>67-100 Erratic</strong>
+                  increases; its reflection word shifts every 10 points as Energy rises. Neon gives
+                  that word a more vivid reading.
                 </p>
               </article>
               <article className="guide-hue">
-                <h3>
-                  Hue <span>· color and tone</span>
-                </h3>
                 <p>
-                  Sets the orb’s main color and adds a hue-family word. Invert switches to the
-                  complementary color, and the word follows that displayed hue. Multi adds a third
-                  color; with it off, the second accent remains for a simpler two-tone orb.
+                  Sets the orb’s main color and adds a hue-family word. Multi adds a third color;
+                  with it off, the second accent remains. Multi also lets the Hue association range
+                  further from the Shape and Energy words.
                 </p>
+              </article>
+              <article className="guide-neon">
                 <p>
-                  <strong>0-330°</strong> sweeps from red through the spectrum to pink. Invert uses
-                  the complementary hue on the full color wheel.
+                  Neon on keeps colors vivid. Turning it off shifts colors toward cooler tones and
+                  makes them softer and more pastel; it also changes the Energy word. It never adds
+                  a fourth word.
                 </p>
               </article>
             </div>
@@ -528,32 +520,53 @@ export default function App() {
             </summary>
             <div className="about-disclosure-body">
               <p>
-                Find the shape row inside an energy column. That cell shows the two core words for
-                the orb’s form and movement.
+                Energy and Shape create 100 word pairs in ten-point steps. Neon changes the Energy
+                wording, Multi changes the Shape wording, and both tune the Hue-family word. The
+                result always stays at three words. Compare all four toggle combinations below; the
+                examples use the red Hue family.
               </p>
-              <div className="about-results">
-                {energyBands.map((energy) => (
-                  <article className="about-energy" key={energy.label}>
-                    <h3>
-                      {energy.label} energy <span>{energy.range}</span>
-                    </h3>
-                    {shapeBands.map((shape) => {
-                      const words = interpretMood({
-                        shape: shape.value,
-                        energy: energy.value,
-                        hue: 0,
-                        invert: false,
-                        multi: true,
-                      }).words.slice(0, 2);
-                      return (
-                        <div className="about-result" key={shape.label}>
-                          <span>{shape.label}</span>
-                          <strong>{words.join(" · ")}</strong>
-                        </div>
-                      );
-                    })}
-                  </article>
-                ))}
+              <div
+                className="about-results"
+                role="region"
+                aria-label="Shape, Energy, Neon, and Multi three-word reflections"
+                tabIndex={0}
+              >
+                <table className="about-matrix">
+                  <caption className="sr-only">
+                    Three-word reflections across Shape, Energy, Neon, and Multi ranges
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Shape / Palette</th>
+                      {emotionSteps.map((energy) => (
+                        <th scope="col" key={energy.value}>
+                          {energy.range}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {emotionSteps.flatMap((shape) =>
+                      paletteModes.map(({ neon, multi, label }) => (
+                        <tr key={`${shape.value}-${label}`}>
+                          <th scope="row">
+                            {shape.range} · {label}
+                          </th>
+                          {emotionSteps.map((energy) => {
+                            const words = interpretMood({
+                              shape: shape.value,
+                              energy: energy.value,
+                              hue: 0,
+                              multi,
+                              neon,
+                            }).words;
+                            return <td key={energy.value}>{words.join(" · ")}</td>;
+                          })}
+                        </tr>
+                      )),
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </details>
@@ -567,8 +580,9 @@ export default function App() {
             </summary>
             <div className="about-disclosure-body">
               <p>
-                Each family offers three possible words. Jagged shape uses the last word; otherwise
-                Calm energy uses the first, and Moderate or Erratic energy uses the middle word.
+                Hue contributes a word from its color family. Shape and Energy set its starting
+                tone; Neon and Multi adjust that association, while also changing the Energy and
+                Shape wording respectively.
               </p>
               <div className="about-tones">
                 {tones.map((tone) => (

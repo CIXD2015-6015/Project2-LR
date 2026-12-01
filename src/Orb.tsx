@@ -1,13 +1,26 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
 import {
-  displayedHue,
+  advanceShapePhase,
+  animationDeltaSeconds,
+  dampToward,
   dampedRippleResponse,
   energyResponse,
+  energyMovementResponse,
   energyAnimationRate,
+  energyRotationRate,
   glbPulseDurationSeconds,
+  largeSpikeResponse,
+  neonBrightnessScale,
+  neonPaletteHue,
+  neonPastelBlend,
+  neonSaturationScale,
+  orbFramingRadius,
   interpretMood,
+  shapeBaseExpansion,
+  shapeBaseRadius,
   shapeFormResponse,
+  shapeSharpnessResponse,
   shapeMotionResponse,
   type MoodSettings,
 } from "./mood";
@@ -17,6 +30,7 @@ uniform float uLiquidTime;
 uniform float uShapeTime;
 uniform float uShape;
 uniform float uShapeMotion;
+uniform float uSharpness;
 uniform float uEnergy;
 varying vec3 vPosition;
 varying vec3 vLocal;
@@ -40,23 +54,29 @@ vec3 deform(vec3 p) {
   vec3 shapeOffset=vec3(shapePhase*.12,-shapePhase*.16,shapePhase*.14);
   float baseVariation=noise(p*2.4+shapeOffset);
   float formSignal=5.19*abs(p.x*p.y*p.z)*mix(.78,1.0,baseVariation);
-  float form=pow(max(formSignal,0.0),1.0+uShape*5.0);
-  float detailFrequency=mix(2.5,5.5,uShape);
+  float form=pow(max(formSignal,0.0),1.0+uShape*2.6+uSharpness*.25);
+  float broadNoise=noise(p*2.35+shapeOffset*1.7);
+  float largeSpikes=pow(max(broadNoise-.3,0.0),1.7+uSharpness*.25);
+  float spikeEnergy=mix(.6,1.0,smoothstep(0.0,.75,uEnergy));
+  float detailFrequency=mix(2.5,6.2,uShape)+uSharpness*.7;
   float detailNoise=noise(p*detailFrequency+vec3(-shapePhase*.12,shapePhase*.15,-shapePhase*.13));
-  float unevenSpikes=pow(detailNoise,1.2+uShape*1.2);
-  float pinches=pow(max(1.0-detailNoise,0.0),4.0);
+  float unevenSpikes=pow(detailNoise,1.4+uShape*.35+uSharpness*.35);
+  float pinches=pow(max(1.0-detailNoise,0.0),4.0+uSharpness*.4);
   float organic=(noise(p*1.8)-.5)*uShape*.06;
-  float radius=1.0+uShape*.12+form*uShape*.66+unevenSpikes*uShape*.18
-    +organic-pinches*uShape*.1;
-  radius+=sin(liquidTime*.9)*uEnergy*(.05+uShapeMotion*.035);
-  float motion=uEnergy*uShapeMotion;
+  float radius=1.0+uShape*${shapeBaseExpansion}+form*uShape*.58+largeSpikes*uShape*.67*spikeEnergy
+    +unevenSpikes*uShape*.22+organic-pinches*uShape*.1;
+  float motion=uEnergy*mix(.2,1.0,clamp(uShapeMotion,0.0,1.0));
   float liquid=noise(p*3.4+vec3(liquidTime*.5,liquidTime*.32,-liquidTime*.4));
   float fluidWave=sin(p.x*3.2+sin(p.y*2.7+liquidTime*.5)+p.z*2.6-liquidTime*.4)
     * cos(p.y*2.4-p.z*2.1+liquidTime*.3);
   float ripple=(liquid-.5)*.45+fluidWave*.11;
+  float pulseNoise=noise(p*2.7+vec3(liquidTime*.22,-liquidTime*.3,liquidTime*.17));
+  float pulseWave=sin(p.x*2.1+liquidTime*.35)*sin(p.y*2.5-liquidTime*.29)
+    *sin(p.z*2.3+liquidTime*.23);
+  float localPulse=(pulseNoise-.5)*.4+pulseWave*.15;
   float softness=.01;
   float smoothRipple=.65*ripple+.35*(sqrt(ripple*ripple+softness*softness)-softness);
-  radius+=motion*smoothRipple;
+  radius+=motion*(smoothRipple+localPulse);
   return p*radius;
 }
 void main() {
@@ -78,6 +98,7 @@ uniform float uHue;
 uniform float uTime;
 uniform float uEnergy;
 uniform float uMulti;
+uniform float uNeon;
 varying vec3 vPosition;
 varying vec3 vLocal;
 varying vec3 vSurfaceNormal;
@@ -94,18 +115,24 @@ void main() {
   float warp=sin(vLocal.y*2.6+uTime*.34)+cos(vLocal.z*2.2-uTime*.27);
   float flow=sin(vLocal.x*2.8+warp*1.2+vLocal.z*1.7-uTime*.42)
     +.55*sin(vLocal.y*3.8-vLocal.z*2.1+uTime*.31);
-  float hue=uHue+flow*mix(.055,.085,uMulti)
+  float hueDelta=fract(.583333-uHue+.5)-.5;
+  float redHueProtection=smoothstep(0.,.1,uHue);
+  float baseHue=fract(uHue+(1.-uNeon)*hueDelta*.22*redHueProtection);
+  float hue=baseHue+flow*mix(.055,.085,uMulti)
     +(1.-facing)*mix(.012,.025,uMulti)+n.y*mix(.006,.012,uMulti);
-  float redEndpoint=1.-smoothstep(.012,.08,min(uHue,1.-uHue));
-  float pinkEndpoint=smoothstep(.82,.92,uHue);
-  float saturation=mix(.78,.96,redEndpoint);
-  saturation=mix(saturation,.62,pinkEndpoint);
+  float redEndpoint=1.-smoothstep(.012,.08,min(baseHue,1.-baseHue));
+  float pinkEndpoint=smoothstep(.82,.92,baseHue);
+  float baseSaturation=mix(.78,.96,redEndpoint);
+  baseSaturation=mix(baseSaturation,.62,pinkEndpoint);
   float brightness=mix(.98,.93,redEndpoint);
   brightness=mix(brightness,1.,pinkEndpoint);
+  brightness*=mix(.82,1.,uNeon);
+  float saturationScale=mix(.74,1.,uNeon);
+  float saturation=baseSaturation*saturationScale;
   vec3 color=hsv(vec3(hue,saturation,brightness));
-  float accentSaturation=mix(.82,saturation,.75);
-  vec3 secondAccent=hsv(vec3(uHue-.25+flow*.035,accentSaturation,brightness));
-  vec3 thirdAccent=hsv(vec3(uHue+.25+flow*.035,accentSaturation,brightness));
+  float accentSaturation=mix(.82,baseSaturation,.75)*saturationScale;
+  vec3 secondAccent=hsv(vec3(baseHue-.25+flow*.035,accentSaturation,brightness));
+  vec3 thirdAccent=hsv(vec3(baseHue+.25+flow*.035,accentSaturation,brightness));
   color=mix(color,secondAccent,smoothstep(.35,1.1,-flow)*.42);
   color=mix(color,thirdAccent,smoothstep(.35,1.1,flow)*.32*uMulti);
   float light=.25+.48*max(dot(n,normalize(vec3(-.6,.9,1.))),0.)
@@ -114,13 +141,14 @@ void main() {
   float softbox=pow(max(dot(r,normalize(vec3(-.65,1.1,1.7))),0.),28.);
   float ribbon=pow(max(dot(r,normalize(vec3(.8,.3,1.))),0.),45.);
   float rim=pow(1.-facing,3.);
-  result+=hsv(vec3(uHue-.02*uMulti,.13,1.))*softbox*.9;
-  result+=hsv(vec3(uHue-.12*uMulti,.55,1.))*ribbon*.7;
-  result+=hsv(vec3(uHue-.25*uMulti,.55,1.))*rim*.42;
+  float glossScale=mix(.55,1.,uNeon);
+  result+=hsv(vec3(baseHue-.02*uMulti,.13,1.))*softbox*.9*glossScale;
+  result+=hsv(vec3(baseHue-.12*uMulti,.55,1.))*ribbon*.7*glossScale;
+  result+=hsv(vec3(baseHue-.25*uMulti,.55,1.))*rim*.42*glossScale;
   float sheen=pow(max(dot(n,normalize(vec3(-.9,-.5,.65))),0.),3.);
-  result+=hsv(vec3(uHue-.29*uMulti,.70,1.))*sheen*.45;
+  result+=hsv(vec3(baseHue-.29*uMulti,.70,1.))*sheen*.45*glossScale;
   float energyPulse=.5+.5*sin(uTime*1.35);
-  result+=hsv(vec3(uHue+.04*uMulti,.58,1.))*rim*uEnergy*(.03+.16*energyPulse);
+  result+=hsv(vec3(baseHue+.04*uMulti,.58,1.))*rim*uEnergy*(.03+.16*energyPulse);
   result=pow(result,vec3(.96));
   gl_FragColor=vec4(result,1.);
 }`;
@@ -153,7 +181,10 @@ function noise3(x: number, y: number, z: number) {
 async function exportOrbStl(settings: MoodSettings) {
   const { STLExporter } = await import("three/addons/exporters/STLExporter.js");
   const shape = shapeFormResponse(settings.shape);
+  const sharpness = shapeSharpnessResponse(settings.shape);
+  const baseRadius = shapeBaseRadius(shape);
   const energy = energyResponse(settings.energy);
+  const spikeEnergy = largeSpikeResponse(energy);
   const shapeMotion = shapeMotionResponse(settings.shape);
   const motion = energy * shapeMotion;
   const geometry = new THREE.SphereGeometry(1, 128, 96);
@@ -167,21 +198,23 @@ async function exportOrbStl(settings: MoodSettings) {
       const z = positions.getZ(i);
       const baseVariation = noise3(x * 2.4, y * 2.4, z * 2.4);
       const formSignal = 5.19 * Math.abs(x * y * z) * THREE.MathUtils.lerp(0.78, 1, baseVariation);
-      const form = Math.pow(Math.max(formSignal, 0), 1 + shape * 5);
-      const detailFrequency = THREE.MathUtils.lerp(2.5, 5.5, shape);
+      const form = Math.pow(Math.max(formSignal, 0), 1 + shape * 2.6 + sharpness * 0.25);
+      const broadNoise = noise3(x * 2.35, y * 2.35, z * 2.35);
+      const largeSpikes = Math.pow(Math.max(broadNoise - 0.3, 0), 1.7 + sharpness * 0.25);
+      const detailFrequency = THREE.MathUtils.lerp(2.5, 6.2, shape) + sharpness * 0.7;
       const detailNoise = noise3(x * detailFrequency, y * detailFrequency, z * detailFrequency);
-      const unevenSpikes = Math.pow(detailNoise, 1.2 + shape * 1.2);
-      const pinches = Math.pow(Math.max(1 - detailNoise, 0), 4);
+      const unevenSpikes = Math.pow(detailNoise, 1.4 + shape * 0.35 + sharpness * 0.35);
+      const pinches = Math.pow(Math.max(1 - detailNoise, 0), 4 + sharpness * 0.4);
       const organic = (noise3(x * 1.8, y * 1.8, z * 1.8) - 0.5) * shape * 0.06;
       const liquid = noise3(x * 3.4, y * 3.4, z * 3.4);
       const fluidWave =
         Math.sin(x * 3.2 + Math.sin(y * 2.7) + z * 2.6) * Math.cos(y * 2.4 - z * 2.1);
       const ripple = (liquid - 0.5) * 0.45 + fluidWave * 0.11;
       const radius =
-        1 +
-        shape * 0.12 +
-        form * shape * 0.66 +
-        unevenSpikes * shape * 0.18 +
+        baseRadius +
+        form * shape * 0.58 +
+        largeSpikes * shape * 0.67 * spikeEnergy +
+        unevenSpikes * shape * 0.22 +
         organic -
         pinches * shape * 0.1 +
         motion * dampedRippleResponse(ripple);
@@ -225,7 +258,7 @@ function smoothSphereSeam(
   normals.needsUpdate = true;
 }
 
-function createOrbColorTexture(baseHue: number, multi: boolean) {
+function createOrbColorTexture(baseHue: number, multi: boolean, neon: boolean) {
   const width = 512;
   const height = 256;
   const canvas = document.createElement("canvas");
@@ -238,13 +271,19 @@ function createOrbColorTexture(baseHue: number, multi: boolean) {
   const color = new THREE.Color();
   const secondAccent = new THREE.Color();
   const thirdAccent = new THREE.Color();
-  const redEndpoint = 1 - smoothStep(Math.min(baseHue, 1 - baseHue), 0.012, 0.08);
-  const pinkEndpoint = smoothStep(baseHue, 0.82, 0.92);
-  let saturation = THREE.MathUtils.lerp(0.78, 0.96, redEndpoint);
-  saturation = THREE.MathUtils.lerp(saturation, 0.62, pinkEndpoint);
+  const white = new THREE.Color(1, 1, 1);
+  const colorHue = neonPaletteHue(baseHue, neon);
+  const pastelBlend = neonPastelBlend(neon);
+  const redEndpoint = 1 - smoothStep(Math.min(colorHue, 1 - colorHue), 0.012, 0.08);
+  const pinkEndpoint = smoothStep(colorHue, 0.82, 0.92);
+  let baseSaturation = THREE.MathUtils.lerp(0.78, 0.96, redEndpoint);
+  baseSaturation = THREE.MathUtils.lerp(baseSaturation, 0.62, pinkEndpoint);
   let brightness = THREE.MathUtils.lerp(0.98, 0.93, redEndpoint);
   brightness = THREE.MathUtils.lerp(brightness, 1, pinkEndpoint);
-  const accentSaturation = THREE.MathUtils.lerp(0.82, saturation, 0.75);
+  brightness *= neonBrightnessScale(neon);
+  const saturationScale = neonSaturationScale(neon);
+  const saturation = baseSaturation * saturationScale;
+  const accentSaturation = THREE.MathUtils.lerp(0.82, baseSaturation, 0.75) * saturationScale;
 
   for (let y = 0; y < height; y += 1) {
     const theta = (y / (height - 1)) * Math.PI;
@@ -258,22 +297,23 @@ function createOrbColorTexture(baseHue: number, multi: boolean) {
         Math.sin(nx * 2.8 + warp * 1.2 + nz * 1.7) + 0.55 * Math.sin(ny * 3.8 - nz * 2.1);
       const facing = Math.max(nz, 0);
       const hue =
-        baseHue +
+        colorHue +
         flow * (multi ? 0.085 : 0.055) +
         (1 - facing) * (multi ? 0.025 : 0.012) +
         ny * (multi ? 0.012 : 0.006);
 
       color.setHSL(fract(hue), saturation, 0.5).multiplyScalar(brightness).convertLinearToSRGB();
       secondAccent
-        .setHSL(fract(baseHue - 0.25 + flow * 0.035), accentSaturation, 0.5)
+        .setHSL(fract(colorHue - 0.25 + flow * 0.035), accentSaturation, 0.5)
         .multiplyScalar(brightness)
         .convertLinearToSRGB();
       thirdAccent
-        .setHSL(fract(baseHue + 0.25 + flow * 0.035), accentSaturation, 0.5)
+        .setHSL(fract(colorHue + 0.25 + flow * 0.035), accentSaturation, 0.5)
         .multiplyScalar(brightness)
         .convertLinearToSRGB();
       color.lerp(secondAccent, smoothStep(-flow, 0.35, 1.1) * 0.42);
       if (multi) color.lerp(thirdAccent, smoothStep(flow, 0.35, 1.1) * 0.32);
+      color.lerp(white, pastelBlend);
       const offset = (y * width + x) * 4;
       image.data[offset] = Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255);
       image.data[offset + 1] = Math.round(THREE.MathUtils.clamp(color.g, 0, 1) * 255);
@@ -294,11 +334,13 @@ function createOrbColorTexture(baseHue: number, multi: boolean) {
 async function exportOrbGlb(settings: MoodSettings) {
   const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
   const shape = shapeFormResponse(settings.shape);
+  const sharpness = shapeSharpnessResponse(settings.shape);
+  const baseRadius = shapeBaseRadius(shape);
   const energy = energyResponse(settings.energy);
+  const spikeEnergy = largeSpikeResponse(energy);
   const shapeMotion = shapeMotionResponse(settings.shape);
-  const motion = energy * shapeMotion;
-  const displayedColor = displayedHue(settings) / 360;
-  const colorTexture = createOrbColorTexture(displayedColor, settings.multi);
+  const motion = energy * THREE.MathUtils.lerp(0.2, 1, THREE.MathUtils.clamp(shapeMotion, 0, 1));
+  const colorTexture = createOrbColorTexture(settings.hue / 360, settings.multi, settings.neon);
   const geometry = new THREE.SphereGeometry(1, 64, 48);
   const sourcePositions = geometry.getAttribute("position");
   let baseNormals = geometry.getAttribute("normal");
@@ -335,15 +377,21 @@ async function exportOrbGlb(settings: MoodSettings) {
       );
       const formSignal =
         5.19 * Math.abs(px * py * pz) * THREE.MathUtils.lerp(0.78, 1, baseVariation);
-      const form = Math.pow(Math.max(formSignal, 0), 1 + shape * 5);
-      const detailFrequency = THREE.MathUtils.lerp(2.5, 5.5, shape);
+      const form = Math.pow(Math.max(formSignal, 0), 1 + shape * 2.6 + sharpness * 0.25);
+      const broadNoise = noise3(
+        px * 2.35 + shapeOffsetX * 1.7,
+        py * 2.35 + shapeOffsetY * 1.7,
+        pz * 2.35 + shapeOffsetZ * 1.7,
+      );
+      const largeSpikes = Math.pow(Math.max(broadNoise - 0.3, 0), 1.7 + sharpness * 0.25);
+      const detailFrequency = THREE.MathUtils.lerp(2.5, 6.2, shape) + sharpness * 0.7;
       const detailNoise = noise3(
         px * detailFrequency - shapePhase * 0.12,
         py * detailFrequency + shapePhase * 0.15,
         pz * detailFrequency - shapePhase * 0.13,
       );
-      const unevenSpikes = Math.pow(detailNoise, 1.2 + shape * 1.2);
-      const pinches = Math.pow(Math.max(1 - detailNoise, 0), 4);
+      const unevenSpikes = Math.pow(detailNoise, 1.4 + shape * 0.35 + sharpness * 0.35);
+      const pinches = Math.pow(Math.max(1 - detailNoise, 0), 4 + sharpness * 0.4);
       const organic = (noise3(px * 1.8, py * 1.8, pz * 1.8) - 0.5) * shape * 0.06;
       const liquid = noise3(
         px * 3.4 + driftX * 0.5,
@@ -354,15 +402,26 @@ async function exportOrbGlb(settings: MoodSettings) {
         Math.sin(px * 3.2 + Math.sin(py * 2.7 + driftX * 0.5) + pz * 2.6 - driftZ * 0.4) *
         Math.cos(py * 2.4 - pz * 2.1 + driftY * 0.3);
       const ripple = (liquid - 0.5) * 0.45 + fluidWave * 0.11;
+      const pulseNoise = noise3(
+        px * 2.7 + time * 0.22,
+        py * 2.7 - time * 0.3,
+        pz * 2.7 + time * 0.17,
+      );
+      const pulseWave =
+        Math.sin(px * 2.1 + time * 0.35) *
+        Math.sin(py * 2.5 - time * 0.29) *
+        Math.sin(pz * 2.3 + time * 0.23);
+      const localPulse = (pulseNoise - 0.5) * 0.4 + pulseWave * 0.15;
       const radius =
-        1 +
-        shape * 0.12 +
-        form * shape * 0.66 +
-        unevenSpikes * shape * 0.18 +
+        baseRadius +
+        form * shape * 0.58 +
+        largeSpikes * shape * 0.67 * spikeEnergy +
+        unevenSpikes * shape * 0.22 +
         organic -
         pinches * shape * 0.1 +
-        motion * dampedRippleResponse(ripple) +
-        Math.sin(time) * energy * (0.05 + shapeMotion * 0.035);
+        motion *
+          (dampedRippleResponse(ripple) +
+            THREE.MathUtils.lerp(0.2, 1, THREE.MathUtils.clamp(shapeMotion, 0, 1)) * localPulse);
       const offset = i * 3;
       framePositions.set([px * radius, py * radius, pz * radius], offset);
     }
@@ -415,8 +474,8 @@ async function exportOrbGlb(settings: MoodSettings) {
 
   const material = new THREE.MeshStandardMaterial({
     map: colorTexture,
-    roughness: 0.48,
-    metalness: 0.08,
+    roughness: settings.neon ? 0.48 : 0.68,
+    metalness: settings.neon ? 0.08 : 0.04,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "MoodprintOrb";
@@ -443,8 +502,8 @@ async function exportOrbGlb(settings: MoodSettings) {
         shape: settings.shape,
         energy: settings.energy,
         hue: mood.hue,
-        invert: settings.invert,
         multi: settings.multi,
+        neon: settings.neon,
       },
       suggestion: {
         words: mood.words,
@@ -580,9 +639,11 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
       uShapeTime: { value: 0 },
       uShape: { value: shapeFormResponse(settings.shape) },
       uShapeMotion: { value: shapeMotionResponse(settings.shape) },
+      uSharpness: { value: shapeSharpnessResponse(settings.shape) },
       uEnergy: { value: energyResponse(settings.energy) },
       uMulti: { value: settings.multi ? 1 : 0 },
-      uHue: { value: displayedHue(settings) / 360 },
+      uNeon: { value: settings.neon ? 1 : 0 },
+      uHue: { value: settings.hue / 360 },
     };
     const geometry = new THREE.SphereGeometry(1, 192, 144);
     const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms });
@@ -592,7 +653,7 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
       const aspect = Math.min(1, Math.max(camera.aspect, 0.01));
       // Keep a small margin around the most deformed shape while using more of the canvas.
       const zoom = window.matchMedia("(max-width: 639px)").matches ? 1.08 : 1;
-      const radius = 2.35 / zoom;
+      const radius = orbFramingRadius(uniforms.uShape.value, uniforms.uEnergy.value) / zoom;
       const distance = radius / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       camera.position.z = Math.max(5.3, distance) / aspect;
     };
@@ -733,19 +794,33 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
     let liquidPhase = 0;
     let shapePhase = 0;
     let animatedEnergy = energyResponse(settings.energy);
+    let animatedAnimationRate = energyAnimationRate(animatedEnergy);
+    const resetFrameClock = () => {
+      previous = performance.now();
+      if (document.visibilityState === "hidden") cancelDrag();
+    };
+    document.addEventListener("visibilitychange", resetFrameClock);
+    window.addEventListener("focus", resetFrameClock);
     const draw = (now: number) => {
       const bounds = element.getBoundingClientRect();
       if (bounds.width !== rendererWidth || bounds.height !== rendererHeight) resize();
-      const dt = Math.min((now - previous) / 1000, 0.05);
+      const dt = animationDeltaSeconds(now - previous);
       previous = now;
       const s = current.current;
-      animatedEnergy = THREE.MathUtils.damp(animatedEnergy, energyResponse(s.energy), 4, dt);
+      animatedEnergy = dampToward(animatedEnergy, energyResponse(s.energy), 8, dt);
       const energy = animatedEnergy;
-      const animationRate = energyAnimationRate(energy);
-      const rate = 0.04 + energy * 0.9;
+      const movementEnergy = energyMovementResponse(energy);
+      animatedAnimationRate = dampToward(
+        animatedAnimationRate,
+        energyAnimationRate(movementEnergy),
+        8,
+        dt,
+      );
+      const animationRate = animatedAnimationRate;
+      const rate = energyRotationRate(movementEnergy);
       phase += dt * animationRate;
       liquidPhase += dt * animationRate;
-      shapePhase += dt * energy * animationRate;
+      shapePhase = advanceShapePhase(shapePhase, movementEnergy, animationRate, dt);
       uniforms.uTime.value = phase;
       uniforms.uLiquidTime.value = liquidPhase;
       uniforms.uShapeTime.value = shapePhase;
@@ -761,9 +836,16 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
         14,
         dt,
       );
+      uniforms.uSharpness.value = THREE.MathUtils.damp(
+        uniforms.uSharpness.value,
+        shapeSharpnessResponse(s.shape),
+        14,
+        dt,
+      );
       uniforms.uEnergy.value = energy;
       uniforms.uMulti.value = s.multi ? 1 : 0;
-      uniforms.uHue.value = displayedHue(s) / 360;
+      uniforms.uNeon.value = THREE.MathUtils.damp(uniforms.uNeon.value, s.neon ? 1 : 0, 8, dt);
+      uniforms.uHue.value = s.hue / 360;
       fitCamera();
       const roll = Math.sin(phase * 0.6) * 0.015;
       if (activePointer === null) {
@@ -801,6 +883,8 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
       cancelAnimationFrame(frame);
       observer.disconnect();
       window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", resetFrameClock);
+      window.removeEventListener("focus", resetFrameClock);
       capture.current = () => null;
       canvas.removeEventListener("pointerdown", startDrag);
       canvas.removeEventListener("pointermove", moveDrag);
@@ -827,7 +911,7 @@ export const Orb = forwardRef<OrbHandle, { settings: MoodSettings }>(function Or
       ref={host}
       role={error ? "img" : "button"}
       tabIndex={error ? -1 : 0}
-      aria-label={`Interactive 3D Moodprint, shape ${settings.shape}, energy ${settings.energy}, hue ${displayedHue(settings)} degrees`}
+      aria-label={`Interactive 3D Moodprint, shape ${settings.shape}, energy ${settings.energy}, hue ${settings.hue} degrees, Neon ${settings.neon ? "on" : "off"}`}
       aria-keyshortcuts="Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight"
     >
       {error && (

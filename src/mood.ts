@@ -2,22 +2,34 @@ export type MoodSettings = {
   shape: number;
   energy: number;
   hue: number;
-  invert: boolean;
   multi: boolean;
+  neon: boolean;
 };
 
 export const initialSettings: MoodSettings = {
   shape: 36,
   energy: 28,
   hue: 285,
-  invert: false,
   multi: true,
+  neon: true,
 };
 // Stop at pink instead of repeating red at both ends of the spectrum.
-// Invert still rotates the actual hue by 180° around the full color wheel.
 export const hueSpectrumMax = 330;
-export const displayedHue = (s: MoodSettings) =>
-  (((s.hue + (s.invert ? 180 : 0)) % 360) + 360) % 360;
+export const neonSaturationScale = (neon: boolean) => (neon ? 1 : 0.74);
+export const neonBrightnessScale = (neon: boolean) => (neon ? 1 : 0.82);
+export const neonPastelBlend = (neon: boolean) => (neon ? 0 : 0);
+export const neonHueShiftWeight = (hue: number) => {
+  const normalizedHue = ((hue % 1) + 1) % 1;
+  const redEndpointBlend = Math.min(1, normalizedHue / 0.1);
+  return redEndpointBlend * redEndpointBlend * (3 - 2 * redEndpointBlend);
+};
+export const neonPaletteHue = (hue: number, neon: boolean) => {
+  const normalizedHue = ((hue % 1) + 1) % 1;
+  if (neon) return normalizedHue;
+  const coolHue = 210 / 360;
+  const hueDelta = ((coolHue - normalizedHue + 1.5) % 1) - 0.5;
+  return (normalizedHue + hueDelta * 0.22 * neonHueShiftWeight(normalizedHue) + 1) % 1;
+};
 export const sliderResponse = (value: number) => {
   const normalized = Math.min(100, Math.max(0, value)) / 100;
   const eased = normalized - 0.25 * normalized * (1 - normalized);
@@ -27,33 +39,170 @@ export const shapeFormResponse = (value: number) => {
   const response = sliderResponse(value);
   return response * (1.3 + response * 0.3) * 1.05;
 };
+export const shapeSharpnessResponse = (value: number) => {
+  const normalized = (Math.min(100, Math.max(0, value)) - 65) / 35;
+  const sharpness = Math.min(1, Math.max(0, normalized));
+  return sharpness * sharpness * (3 - 2 * sharpness);
+};
 export const shapeMotionResponse = (value: number) => Math.pow(sliderResponse(value), 1.15) * 1.05;
+export const largeSpikeResponse = (energy: number) => {
+  const normalized = Math.min(0.75, Math.max(0, energy)) / 0.75;
+  const eased = normalized * normalized * (3 - 2 * normalized);
+  return 0.6 + eased * 0.4;
+};
+const maxFramingShape = shapeFormResponse(100);
+export const shapeBaseExpansion = 0.36;
+export const shapeBaseRadius = (shape: number) =>
+  1 + Math.min(maxFramingShape, Math.max(0, shape)) * shapeBaseExpansion;
+// Keep some room for protrusions while letting the orb's base grow with Shape.
+const orbFramingStops = [
+  { shape: shapeFormResponse(0), energyRadius: 0 },
+  { shape: shapeFormResponse(25), energyRadius: 0.09 },
+  { shape: shapeFormResponse(50), energyRadius: 0.18 },
+  { shape: shapeFormResponse(75), energyRadius: 0.27 },
+  { shape: maxFramingShape, energyRadius: 0.36 },
+];
+export const orbFramingRadius = (shape: number, energy = 0) => {
+  const clampedShape = Math.min(maxFramingShape, Math.max(0, shape));
+  const normalizedShape = clampedShape / maxFramingShape;
+  const stopPosition = normalizedShape * (orbFramingStops.length - 1);
+  const lowerIndex = Math.min(orbFramingStops.length - 2, Math.floor(stopPosition));
+  const lower = orbFramingStops[lowerIndex];
+  const upper = orbFramingStops[lowerIndex + 1];
+  const segment = stopPosition - lowerIndex;
+  const lowEnergyFrameAdjustment = normalizedShape * 0.34;
+  const baseRadius = 2.33 + normalizedShape * 1.36;
+  const energyRadius =
+    lower.energyRadius +
+    (upper.energyRadius - lower.energyRadius) * segment -
+    lowEnergyFrameAdjustment;
+  const normalizedEnergy = Math.min(1, Math.max(0, energy / 1.02));
+  return baseRadius + energyRadius * normalizedEnergy;
+};
 export const dampedRippleResponse = (ripple: number) => {
   const softness = 0.01;
   return 0.65 * ripple + 0.35 * (Math.sqrt(ripple * ripple + softness * softness) - softness);
 };
 export const energyResponse = (value: number) =>
   Math.pow(Math.min(100, Math.max(0, value)) / 100, 0.58) * 1.02;
-export const energyAnimationRate = (energy: number) => 0.02 + energy * (1 + 3.1 * energy);
+// Move the current full-speed response to about 92 on the slider, leaving headroom at 100.
+export const energyMovementResponse = (energy: number) =>
+  energy * (energyResponse(100) / energyResponse(92));
+export const energyAnimationRate = (energy: number) =>
+  0.02 + energy * (1 + 1.7 * energy + 0.3 * energy * energy);
+export const energyRotationRate = (energy: number) =>
+  0.04 + energy * (0.55 + 0.08 * energy * energy);
+export const dampToward = (current: number, target: number, rate: number, deltaSeconds: number) =>
+  current + (target - current) * (1 - Math.exp(-Math.max(0, rate) * Math.max(0, deltaSeconds)));
+export const advanceShapePhase = (
+  phase: number,
+  energy: number,
+  animationRate: number,
+  deltaSeconds: number,
+) => {
+  const phaseEnergy = Math.min(1, Math.max(0, energy));
+  return phase + Math.max(0, deltaSeconds) * phaseEnergy * animationRate;
+};
+export const animationDeltaSeconds = (elapsedMilliseconds: number) =>
+  Math.min(Math.max(elapsedMilliseconds / 1000, 0), 1 / 30);
 export const band = (value: number) => (value <= 33 ? 0 : value <= 66 ? 1 : 2);
 export const glbPulseDurationSeconds = (energy: number) => 4 - energyResponse(energy) * 2;
 
-const categories = [
-  [
-    ["Calm", "Content"],
-    ["Pensive", "Sensitive"],
-    ["Withdrawn", "Uneasy"],
-  ],
-  [
-    ["Balanced", "At ease"],
-    ["Engaged", "Curious"],
-    ["Restless", "Conflicted"],
-  ],
-  [
-    ["Excited", "Playful"],
-    ["Energized", "Driven"],
-    ["Intense", "Tense"],
-  ],
+const energyWords = [
+  "Quiet",
+  "Settled",
+  "Calm",
+  "Measured",
+  "Receptive",
+  "Curious",
+  "Engaged",
+  "Lively",
+  "Driven",
+  "Intense",
+];
+const neonEnergyWords = [
+  "Hushed",
+  "Composed",
+  "Luminous",
+  "Focused",
+  "Responsive",
+  "Keen",
+  "Present",
+  "Vibrant",
+  "Dynamic",
+  "Charged",
+];
+const energyTraits = [
+  "still",
+  "settled",
+  "calm",
+  "measured",
+  "receptive",
+  "curious",
+  "engaged",
+  "lively",
+  "driven",
+  "intense",
+];
+const neonEnergyTraits = [
+  "hushed",
+  "composed",
+  "luminous",
+  "focused",
+  "responsive",
+  "keen",
+  "present",
+  "vibrant",
+  "dynamic",
+  "charged",
+];
+const shapeWords = [
+  "Steady",
+  "Soft",
+  "Gentle",
+  "Pensive",
+  "Fluid",
+  "Expressive",
+  "Seeking",
+  "Restless",
+  "Bold",
+  "Fierce",
+];
+const multiShapeWords = [
+  "Unified",
+  "Cushioned",
+  "Rounded",
+  "Thoughtful",
+  "Flowing",
+  "Sculpted",
+  "Exploring",
+  "Irregular",
+  "Pronounced",
+  "Multifaceted",
+];
+const shapeTraits = [
+  "steady",
+  "soft",
+  "gentle",
+  "pensive",
+  "fluid",
+  "expressive",
+  "searching",
+  "restless",
+  "bold",
+  "fierce",
+];
+const multiShapeTraits = [
+  "unified",
+  "cushioned",
+  "rounded",
+  "thoughtful",
+  "flowing",
+  "sculpted",
+  "exploring",
+  "irregular",
+  "pronounced",
+  "multifaceted",
 ];
 export const tones = [
   {
@@ -173,26 +322,36 @@ const shapeNuances = [
 export function interpretMood(settings: MoodSettings) {
   const activation = band(settings.energy);
   const tension = band(settings.shape);
-  const hue = displayedHue(settings);
+  const energyLevel = Math.min(9, Math.floor(Math.min(100, Math.max(0, settings.energy)) / 10));
+  const shapeLevel = Math.min(9, Math.floor(Math.min(100, Math.max(0, settings.shape)) / 10));
+  const hue = settings.hue;
   const tone = tones.find((candidate) =>
     candidate.hueRanges.some(([minimum, maximum]) => hue >= minimum && hue < maximum),
   );
   if (!tone) throw new RangeError(`No hue interpretation is configured for ${hue} degrees.`);
   const intensity =
     activation === 2 && tension === 2 ? 2 : tension === 2 ? 2 : activation === 0 ? 0 : 1;
-  const words = [...categories[activation][tension], tone.words[intensity]];
-  const motion = ["slow, gentle movement", "steady, flowing movement", "fast, energetic movement"][
-    activation
-  ];
-  const form = ["smooth, rounded form", "organic, uneven form", "pointed, sculpted form"][tension];
-  const summary = `${form[0].toUpperCase()}${form.slice(1)} with ${motion}.`;
-  const energyNuance = energyNuances[Math.min(9, Math.floor(settings.energy / 11))];
-  const shapeNuance = shapeNuances[Math.min(9, Math.floor(settings.shape / 11))];
+  const paletteShift = Number(settings.neon) + Number(settings.multi) - 1;
+  const hueIntensity = Math.min(2, Math.max(0, intensity + paletteShift));
+  const energyMood = (settings.neon ? neonEnergyWords : energyWords)[energyLevel];
+  const shapeMood = (settings.multi ? multiShapeWords : shapeWords)[shapeLevel];
+  const hueMood = [0, 1, 2]
+    .map((offset) => tone.words[(hueIntensity + offset) % 3])
+    .find((word) => word !== energyMood && word !== shapeMood);
+  if (!hueMood)
+    throw new RangeError(`No distinct hue interpretation is configured for ${tone.name}.`);
+  const words = [energyMood, shapeMood, hueMood];
+  const energyNuance = energyNuances[energyLevel];
+  const shapeNuance = shapeNuances[shapeLevel];
+  const energyTrait = (settings.neon ? neonEnergyTraits : energyTraits)[energyLevel];
+  const shapeTrait = (settings.multi ? multiShapeTraits : shapeTraits)[shapeLevel];
+  const paletteMeaning = `${settings.neon ? "Neon gives the Energy word a vivid reading." : "Neon off softens the Energy reading."} ${settings.multi ? "Multi gives the Shape word a more layered reading." : "Multi off keeps the Shape reading more unified."} Both settings also shift the Hue association.`;
+  const summary = `A ${energyTrait}, ${shapeTrait} mood.`;
   return {
     words,
     hue,
     tone: tone.name,
     summary,
-    explanation: `At ${settings.energy}% energy, the ${motion} has ${energyNuance}, suggesting ${["low", "moderate", "high"][activation]} activation. At ${settings.shape}% shape, the ${form} has ${shapeNuance}, carrying ${["low", "moderate", "high"][tension]} tension. The ${tone.name} hue at ${hue}° adds ${tone.meaning}.`,
+    explanation: `At ${settings.energy}% energy, the orb feels ${energyTrait} with ${energyNuance}. At ${settings.shape}% shape, it becomes ${shapeTrait} with ${shapeNuance}. The ${tone.name} hue at ${hue}° adds ${tone.meaning}. ${paletteMeaning}`,
   };
 }

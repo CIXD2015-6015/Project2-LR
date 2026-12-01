@@ -255,7 +255,7 @@
   box-shadow: 0 12px 34px #241c2418;
 }
 .theme-light .slider-title label,
-.theme-light .invert-control > span {
+.theme-light .setting-control > span {
   color: #302d33;
   text-shadow: none;
 }
@@ -334,6 +334,21 @@
 .theme-light .about-result > span,
 .theme-light .about-levels article h3 span {
   color: #716b76;
+}
+.theme-light .about-matrix th,
+.theme-light .about-matrix td {
+  border-color: #24202b18;
+}
+.theme-light .about-matrix thead th {
+  background: #eeebf1;
+  color: #343039;
+}
+.theme-light .about-matrix tbody th {
+  background: #f5f2f7;
+  color: #514a56;
+}
+.theme-light .about-matrix td {
+  color: #4b4650;
 }
 .theme-light .about-disclosure-icon {
   border-color: #24202b24;
@@ -541,10 +556,51 @@
   font-weight: 700;
 }
 .about-results {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  max-height: min(55vh, 440px);
   margin-top: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #ffffff12;
+  border-radius: 12px;
+  scrollbar-color: #777180 transparent;
+}
+.about-matrix {
+  width: 100%;
+  min-width: 930px;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: 11px;
+}
+.about-matrix th,
+.about-matrix td {
+  padding: 9px 10px;
+  border-right: 1px solid #ffffff12;
+  border-bottom: 1px solid #ffffff12;
+  text-align: left;
+  white-space: nowrap;
+}
+.about-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #2b2b32;
+  color: #e7e2ee;
+  font-weight: 700;
+}
+.about-matrix tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #24242a;
+  color: #c9c4d0;
+  font-weight: 600;
+}
+.about-matrix thead th:first-child {
+  left: 0;
+  z-index: 3;
+}
+.about-matrix td {
+  color: #e6e1ea;
 }
 .about-energy {
   padding: 12px;
@@ -708,7 +764,7 @@
   line-height: 28px;
 }
 .slider-title label,
-.invert-control > span {
+.setting-control > span {
   font-size: 22px;
   text-shadow:
     0 2px 2px #0009,
@@ -792,12 +848,12 @@ input.hue-slider::-moz-range-track {
   align-items: center;
   gap: 18px;
 }
-.invert-control {
+.setting-control {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.invert-control > span {
+.setting-control > span {
   font-size: 20px;
 }
 .toggle {
@@ -1298,10 +1354,10 @@ input.hue-slider::-moz-range-track {
   .toggle-options {
     gap: 14px;
   }
-  .invert-control {
+  .setting-control {
     gap: 4px;
   }
-  .invert-control > span {
+  .setting-control > span {
     font-size: 16px;
   }
   .toggle {
@@ -1424,10 +1480,10 @@ input.hue-slider::-moz-range-track {
   .controls-footer {
     gap: 12px;
   }
-  .invert-control {
+  .setting-control {
     gap: 8px;
   }
-  .invert-control > span {
+  .setting-control > span {
     font-size: 18px;
   }
   .result-content {
@@ -1436,9 +1492,11 @@ input.hue-slider::-moz-range-track {
 }
 
 @media (max-width: 640px) {
-  .about-levels,
-  .about-results {
+  .about-levels {
     grid-template-columns: 1fr;
+  }
+  .about-results {
+    max-height: 48vh;
   }
   .about-tones {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1535,10 +1593,10 @@ input.hue-slider::-moz-range-track {
   .toggle-options {
     gap: 14px;
   }
-  .invert-control {
+  .setting-control {
     gap: 4px;
   }
-  .invert-control > span {
+  .setting-control > span {
     font-size: 16px;
   }
   .toggle {
