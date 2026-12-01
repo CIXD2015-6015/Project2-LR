@@ -248,19 +248,17 @@ test("hue transitions take the short path across the red seam", () => {
   assert.deepEqual(transition, [0, 359, 358, 357, 356]);
 });
 
-test("Neon-off warm trim and transition-range lift fade smoothly", () => {
+test("the tiny Neon-off warm-hue brightness trim fades out smoothly", () => {
   assert.equal(neonOffHueBrightnessScale(0), 0.99);
   assert.equal(neonOffHueBrightnessScale(24), 0.99);
-  assert.equal(neonOffHueBrightnessScale(45), 0.97);
+  assert.equal(neonOffHueBrightnessScale(45), 0.9725);
   assert.ok(neonOffHueBrightnessScale(60) > 0.98);
   assert.ok(neonOffHueBrightnessScale(80) > 1);
   assert.ok(neonOffHueBrightnessScale(100) > neonOffHueBrightnessScale(80));
-  assert.ok(neonOffHueBrightnessScale(105) > 3.5);
-  assert.ok(Math.abs(neonOffHueBrightnessScale(120) - 3.53) < 1e-12);
-  assert.ok(Math.abs(neonOffHueBrightnessScale(130) - 3.53) < 1e-12);
-  assert.ok(neonOffHueBrightnessScale(145) > 1);
-  assert.equal(neonOffHueBrightnessScale(150), 1);
-  assert.equal(neonOffHueBrightnessScale(52.5), 0.975);
+  assert.ok(Math.abs(neonOffHueBrightnessScale(120) - 1.025) < 1e-12);
+  assert.ok(Math.abs(neonOffHueBrightnessScale(130) - 1.025) < 1e-12);
+  assert.equal(neonOffHueBrightnessScale(145), 1);
+  assert.equal(neonOffHueBrightnessScale(52.5), 0.9775);
   assert.ok(neonOffHueBrightnessScale(65) > 0.99);
   assert.ok(neonOffHueBrightnessScale(65) < 1);
 });

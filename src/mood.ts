@@ -41,11 +41,10 @@ export const neonOffHueBrightnessScale = (hueDegrees: number) => {
     return progress * progress * (3 - 2 * progress);
   };
   const warmHueDim = 0.01 * (1 - smoothProgress(neonOffWarmHueDimStart, neonOffWarmHueDimEnd));
-  const yellowHueDim = 0.02 * smoothProgress(35, 45) * (1 - smoothProgress(55, 75));
-  const transitionHueLift = 0.025 * smoothProgress(55, 120) * (1 - smoothProgress(130, 145));
-  const greenHueLift = 0.005 * smoothProgress(110, 120) * (1 - smoothProgress(130, 145));
-  const greenCyanLift = 2.5 * smoothProgress(85, 105) * (1 - smoothProgress(135, 150));
-  return 1 - warmHueDim - yellowHueDim + transitionHueLift + greenHueLift + greenCyanLift;
+  const yellowHueDim = 0.0175 * smoothProgress(35, 45) * (1 - smoothProgress(55, 75));
+  const transitionHueLift = 0.015 * smoothProgress(55, 120) * (1 - smoothProgress(130, 145));
+  const greenHueLift = 0.01 * smoothProgress(110, 120) * (1 - smoothProgress(130, 145));
+  return 1 - warmHueDim - yellowHueDim + transitionHueLift + greenHueLift;
 };
 export const normalizeHue = (hue: number) => ((hue % 1) + 1) % 1;
 export const interpolateHue = (from: number, to: number, amount: number) => {
