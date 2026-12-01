@@ -15,20 +15,48 @@ export const initialSettings: MoodSettings = {
 };
 // Stop at pink instead of repeating red at both ends of the spectrum.
 export const hueSpectrumMax = 330;
-export const neonSaturationScale = (neon: boolean) => (neon ? 1 : 0.74);
-export const neonBrightnessScale = (neon: boolean) => (neon ? 1 : 0.82);
+export const neonSaturationScale = (neon: boolean) => (neon ? 0.98 : 0.84);
+export const neonBrightnessScale = (neon: boolean) => (neon ? 0.99 : 0.605);
+export const neonBrightnessCeiling = (neon: boolean) => (neon ? 1 : 0.93);
 export const neonPastelBlend = (neon: boolean) => (neon ? 0 : 0);
-export const neonHueShiftWeight = (hue: number) => {
-  const normalizedHue = ((hue % 1) + 1) % 1;
-  const redEndpointBlend = Math.min(1, normalizedHue / 0.1);
-  return redEndpointBlend * redEndpointBlend * (3 - 2 * redEndpointBlend);
-};
+export const neonGlossScale = (neon: boolean) => (neon ? 1 : 0.3);
+export const neonAccentBlendScale = (neon: boolean) => (neon ? 1 : 0.3);
+export const neonMultiAccentBlendScale = (neon: boolean) => (neon ? 1 : 0.7);
+export const neonAccentBlendStart = (neon: boolean) => (neon ? 0.35 : 0.18);
+export const neonAccentBlendEnd = (neon: boolean) => (neon ? 1.1 : 1.25);
+export const neonMultiAccentBlendStart = (neon: boolean) => (neon ? 0.35 : 0.02);
+export const neonMultiAccentBlendEnd = (neon: boolean) => (neon ? 1.1 : 1.05);
+export const neonSecondAccentHueOffset = (neon: boolean, multi: boolean) =>
+  neon || multi ? 0.25 : 0.015;
+export const neonThirdAccentHueOffset = (neon: boolean, multi: boolean) =>
+  neon || multi ? 0.25 : 0.14;
+export const neonAccentHueVariation = (neon: boolean) => (neon ? 0.035 : 0.01);
+export const neonHueFlowScale = (neon: boolean, multi: boolean) =>
+  neon ? (multi ? 0.085 : 0.055) : multi ? 0.03 : 0.018;
+export const normalizeHue = (hue: number) => ((hue % 1) + 1) % 1;
+export const neonOffHueAnchors = [
+  [0, 0],
+  [30, 25],
+  [120, 120],
+  [230, 230],
+  [270, 270],
+  [330, 318],
+  [360, 360],
+] as const;
 export const neonPaletteHue = (hue: number, neon: boolean) => {
-  const normalizedHue = ((hue % 1) + 1) % 1;
+  const normalizedHue = normalizeHue(hue);
   if (neon) return normalizedHue;
-  const coolHue = 210 / 360;
-  const hueDelta = ((coolHue - normalizedHue + 1.5) % 1) - 0.5;
-  return (normalizedHue + hueDelta * 0.22 * neonHueShiftWeight(normalizedHue) + 1) % 1;
+
+  const degrees = normalizedHue * 360;
+  for (let index = 1; index < neonOffHueAnchors.length; index += 1) {
+    const [upperInput, upperOutput] = neonOffHueAnchors[index];
+    if (degrees <= upperInput) {
+      const [lowerInput, lowerOutput] = neonOffHueAnchors[index - 1];
+      const progress = (degrees - lowerInput) / (upperInput - lowerInput);
+      return (lowerOutput + (upperOutput - lowerOutput) * progress) / 360;
+    }
+  }
+  return normalizedHue;
 };
 export const sliderResponse = (value: number) => {
   const normalized = Math.min(100, Math.max(0, value)) / 100;

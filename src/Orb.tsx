@@ -9,12 +9,26 @@ import {
   energyMovementResponse,
   energyAnimationRate,
   energyRotationRate,
+  neonAccentHueVariation,
+  neonAccentBlendEnd,
+  neonAccentBlendScale,
+  neonAccentBlendStart,
+  neonSecondAccentHueOffset,
+  neonThirdAccentHueOffset,
   glbPulseDurationSeconds,
   largeSpikeResponse,
+  neonBrightnessCeiling,
   neonBrightnessScale,
+  neonGlossScale,
+  neonHueFlowScale,
+  neonMultiAccentBlendEnd,
+  neonMultiAccentBlendScale,
+  neonMultiAccentBlendStart,
+  neonOffHueAnchors,
   neonPaletteHue,
   neonPastelBlend,
   neonSaturationScale,
+  normalizeHue,
   orbFramingRadius,
   interpretMood,
   shapeBaseExpansion,
@@ -24,6 +38,18 @@ import {
   shapeMotionResponse,
   type MoodSettings,
 } from "./mood";
+
+const shaderHue = (degrees: number) => (degrees / 360).toFixed(6);
+const neonOffHueShader = `float neonOffHue(float hue) {
+${neonOffHueAnchors
+  .slice(1)
+  .map(([upperInput, upperOutput], index) => {
+    const [lowerInput, lowerOutput] = neonOffHueAnchors[index];
+    return `  if (hue <= ${shaderHue(upperInput)}) return mix(${shaderHue(lowerOutput)}, ${shaderHue(upperOutput)}, (hue - ${shaderHue(lowerInput)}) / ${shaderHue(upperInput - lowerInput)});`;
+  })
+  .join("\n")}
+  return ${shaderHue(neonOffHueAnchors[neonOffHueAnchors.length - 1][1])};
+}`;
 
 const vertexShader = `
 uniform float uLiquidTime;
@@ -102,6 +128,7 @@ uniform float uNeon;
 varying vec3 vPosition;
 varying vec3 vLocal;
 varying vec3 vSurfaceNormal;
+${neonOffHueShader}
 vec3 hsv(vec3 c) {
   vec3 p=abs(fract(c.xxx+vec3(0.,2./3.,1./3.))*6.-3.);
   return c.z*mix(vec3(1.),clamp(p-1.,0.,1.),c.y);
@@ -115,38 +142,64 @@ void main() {
   float warp=sin(vLocal.y*2.6+uTime*.34)+cos(vLocal.z*2.2-uTime*.27);
   float flow=sin(vLocal.x*2.8+warp*1.2+vLocal.z*1.7-uTime*.42)
     +.55*sin(vLocal.y*3.8-vLocal.z*2.1+uTime*.31);
-  float hueDelta=fract(.583333-uHue+.5)-.5;
-  float redHueProtection=smoothstep(0.,.1,uHue);
-  float baseHue=fract(uHue+(1.-uNeon)*hueDelta*.22*redHueProtection);
-  float hue=baseHue+flow*mix(.055,.085,uMulti)
+  float baseHue=mix(uHue,neonOffHue(uHue),1.-uNeon);
+  float textureFlow=flow;
+  float hueFlowScale=mix(
+    mix(${neonHueFlowScale(false, false)},${neonHueFlowScale(false, true)},uMulti),
+    mix(${neonHueFlowScale(true, false)},${neonHueFlowScale(true, true)},uMulti),
+    uNeon);
+  float hue=baseHue+textureFlow*hueFlowScale
     +(1.-facing)*mix(.012,.025,uMulti)+n.y*mix(.006,.012,uMulti);
-  float redEndpoint=1.-smoothstep(.012,.08,min(baseHue,1.-baseHue));
-  float pinkEndpoint=smoothstep(.82,.92,baseHue);
-  float baseSaturation=mix(.78,.96,redEndpoint);
-  baseSaturation=mix(baseSaturation,.62,pinkEndpoint);
+  float redEndpoint=1.-smoothstep(.012,.08,min(uHue,1.-uHue));
+  float pinkEndpoint=smoothstep(.82,.92,uHue);
+  float baseSaturation=mix(.86,.98,redEndpoint);
+  baseSaturation=mix(baseSaturation,.76,pinkEndpoint);
   float brightness=mix(.98,.93,redEndpoint);
   brightness=mix(brightness,1.,pinkEndpoint);
-  brightness*=mix(.82,1.,uNeon);
-  float saturationScale=mix(.74,1.,uNeon);
+  float brightnessCeiling=mix(${neonBrightnessCeiling(false)},1.,uNeon);
+  brightness=min(brightness,brightnessCeiling);
+  brightness*=mix(${neonBrightnessScale(false)},${neonBrightnessScale(true)},uNeon);
+  float saturationScale=mix(${neonSaturationScale(false).toFixed(2)},${neonSaturationScale(true).toFixed(2)},uNeon);
+  float accentBlendScale=mix(${neonAccentBlendScale(false)},1.,uNeon);
+  float accentBlendStart=mix(${neonAccentBlendStart(false)},${neonAccentBlendStart(true)},uNeon);
+  float accentBlendEnd=mix(${neonAccentBlendEnd(false)},${neonAccentBlendEnd(true)},uNeon);
+  float multiAccentBlendStart=mix(${neonMultiAccentBlendStart(false)},${neonMultiAccentBlendStart(true)},uNeon);
+  float multiAccentBlendEnd=mix(${neonMultiAccentBlendEnd(false)},${neonMultiAccentBlendEnd(true)},uNeon);
+  float secondAccentHueOffset=mix(
+    mix(${neonSecondAccentHueOffset(false, false)},${neonSecondAccentHueOffset(false, true)},uMulti),
+    mix(${neonSecondAccentHueOffset(true, false)},${neonSecondAccentHueOffset(true, true)},uMulti),
+    uNeon);
+  float thirdAccentHueOffset=mix(
+    mix(${neonThirdAccentHueOffset(false, false)},${neonThirdAccentHueOffset(false, true)},uMulti),
+    mix(${neonThirdAccentHueOffset(true, false)},${neonThirdAccentHueOffset(true, true)},uMulti),
+    uNeon);
+  float accentHueVariation=mix(${neonAccentHueVariation(false)},${neonAccentHueVariation(true)},uNeon);
+  float multiAccentBlendScale=mix(${neonMultiAccentBlendScale(false)},1.,uNeon);
+  float secondAccentBlendStart=mix(accentBlendStart,multiAccentBlendStart,uMulti);
+  float secondAccentBlendEnd=mix(accentBlendEnd,multiAccentBlendEnd,uMulti);
+  float secondAccentBlendScale=mix(accentBlendScale,multiAccentBlendScale,uMulti);
   float saturation=baseSaturation*saturationScale;
   vec3 color=hsv(vec3(hue,saturation,brightness));
   float accentSaturation=mix(.82,baseSaturation,.75)*saturationScale;
-  vec3 secondAccent=hsv(vec3(baseHue-.25+flow*.035,accentSaturation,brightness));
-  vec3 thirdAccent=hsv(vec3(baseHue+.25+flow*.035,accentSaturation,brightness));
-  color=mix(color,secondAccent,smoothstep(.35,1.1,-flow)*.42);
-  color=mix(color,thirdAccent,smoothstep(.35,1.1,flow)*.32*uMulti);
+  vec3 secondAccent=hsv(vec3(baseHue-secondAccentHueOffset+textureFlow*accentHueVariation,accentSaturation,brightness));
+  vec3 thirdAccent=hsv(vec3(baseHue+thirdAccentHueOffset+textureFlow*accentHueVariation,accentSaturation,brightness));
+  color=mix(color,secondAccent,smoothstep(secondAccentBlendStart,secondAccentBlendEnd,-textureFlow)*.42*secondAccentBlendScale);
+  color=mix(color,thirdAccent,smoothstep(multiAccentBlendStart,multiAccentBlendEnd,textureFlow)*.32*uMulti*multiAccentBlendScale);
   float light=.25+.48*max(dot(n,normalize(vec3(-.6,.9,1.))),0.)
     +.24*max(dot(n,normalize(vec3(.8,-.3,.7))),0.);
   vec3 result=color*light;
   float softbox=pow(max(dot(r,normalize(vec3(-.65,1.1,1.7))),0.),28.);
   float ribbon=pow(max(dot(r,normalize(vec3(.8,.3,1.))),0.),45.);
   float rim=pow(1.-facing,3.);
-  float glossScale=mix(.55,1.,uNeon);
+  float glossScale=mix(${neonGlossScale(false)},1.,uNeon);
+  float ribbonHueOffset=mix(.04,.12,uNeon);
+  float rimHueOffset=mix(.07,.25,uNeon);
+  float sheenHueOffset=mix(.08,.29,uNeon);
   result+=hsv(vec3(baseHue-.02*uMulti,.13,1.))*softbox*.9*glossScale;
-  result+=hsv(vec3(baseHue-.12*uMulti,.55,1.))*ribbon*.7*glossScale;
-  result+=hsv(vec3(baseHue-.25*uMulti,.55,1.))*rim*.42*glossScale;
+  result+=hsv(vec3(baseHue-ribbonHueOffset*uMulti,.55,1.))*ribbon*.7*glossScale;
+  result+=hsv(vec3(baseHue-rimHueOffset*uMulti,.55,1.))*rim*.42*glossScale;
   float sheen=pow(max(dot(n,normalize(vec3(-.9,-.5,.65))),0.),3.);
-  result+=hsv(vec3(baseHue-.29*uMulti,.70,1.))*sheen*.45*glossScale;
+  result+=hsv(vec3(baseHue-sheenHueOffset*uMulti,.70,1.))*sheen*.45*glossScale;
   float energyPulse=.5+.5*sin(uTime*1.35);
   result+=hsv(vec3(baseHue+.04*uMulti,.58,1.))*rim*uEnergy*(.03+.16*energyPulse);
   result=pow(result,vec3(.96));
@@ -272,14 +325,28 @@ function createOrbColorTexture(baseHue: number, multi: boolean, neon: boolean) {
   const secondAccent = new THREE.Color();
   const thirdAccent = new THREE.Color();
   const white = new THREE.Color(1, 1, 1);
-  const colorHue = neonPaletteHue(baseHue, neon);
+  const inputHue = normalizeHue(baseHue);
+  const colorHue = neonPaletteHue(inputHue, neon);
   const pastelBlend = neonPastelBlend(neon);
-  const redEndpoint = 1 - smoothStep(Math.min(colorHue, 1 - colorHue), 0.012, 0.08);
-  const pinkEndpoint = smoothStep(colorHue, 0.82, 0.92);
-  let baseSaturation = THREE.MathUtils.lerp(0.78, 0.96, redEndpoint);
-  baseSaturation = THREE.MathUtils.lerp(baseSaturation, 0.62, pinkEndpoint);
+  const accentBlendScale = neonAccentBlendScale(neon);
+  const accentBlendStart = neonAccentBlendStart(neon);
+  const accentBlendEnd = neonAccentBlendEnd(neon);
+  const multiAccentBlendStart = neonMultiAccentBlendStart(neon);
+  const multiAccentBlendEnd = neonMultiAccentBlendEnd(neon);
+  const secondAccentHueOffset = neonSecondAccentHueOffset(neon, multi);
+  const thirdAccentHueOffset = neonThirdAccentHueOffset(neon, multi);
+  const accentHueVariation = neonAccentHueVariation(neon);
+  const multiAccentBlendScale = neonMultiAccentBlendScale(neon);
+  const secondAccentBlendStart = multi ? multiAccentBlendStart : accentBlendStart;
+  const secondAccentBlendEnd = multi ? multiAccentBlendEnd : accentBlendEnd;
+  const secondAccentBlendScale = multi ? multiAccentBlendScale : accentBlendScale;
+  const redEndpoint = 1 - smoothStep(Math.min(inputHue, 1 - inputHue), 0.012, 0.08);
+  const pinkEndpoint = smoothStep(inputHue, 0.82, 0.92);
+  let baseSaturation = THREE.MathUtils.lerp(0.86, 0.98, redEndpoint);
+  baseSaturation = THREE.MathUtils.lerp(baseSaturation, 0.76, pinkEndpoint);
   let brightness = THREE.MathUtils.lerp(0.98, 0.93, redEndpoint);
   brightness = THREE.MathUtils.lerp(brightness, 1, pinkEndpoint);
+  brightness = Math.min(brightness, neonBrightnessCeiling(neon));
   brightness *= neonBrightnessScale(neon);
   const saturationScale = neonSaturationScale(neon);
   const saturation = baseSaturation * saturationScale;
@@ -296,23 +363,44 @@ function createOrbColorTexture(baseHue: number, multi: boolean, neon: boolean) {
       const flow =
         Math.sin(nx * 2.8 + warp * 1.2 + nz * 1.7) + 0.55 * Math.sin(ny * 3.8 - nz * 2.1);
       const facing = Math.max(nz, 0);
+      const hueFlowScale = neonHueFlowScale(neon, multi);
       const hue =
         colorHue +
-        flow * (multi ? 0.085 : 0.055) +
+        flow * hueFlowScale +
         (1 - facing) * (multi ? 0.025 : 0.012) +
         ny * (multi ? 0.012 : 0.006);
 
       color.setHSL(fract(hue), saturation, 0.5).multiplyScalar(brightness).convertLinearToSRGB();
       secondAccent
-        .setHSL(fract(colorHue - 0.25 + flow * 0.035), accentSaturation, 0.5)
+        .setHSL(
+          fract(colorHue - secondAccentHueOffset + flow * accentHueVariation),
+          accentSaturation,
+          0.5,
+        )
         .multiplyScalar(brightness)
         .convertLinearToSRGB();
       thirdAccent
-        .setHSL(fract(colorHue + 0.25 + flow * 0.035), accentSaturation, 0.5)
+        .setHSL(
+          fract(colorHue + thirdAccentHueOffset + flow * accentHueVariation),
+          accentSaturation,
+          0.5,
+        )
         .multiplyScalar(brightness)
         .convertLinearToSRGB();
-      color.lerp(secondAccent, smoothStep(-flow, 0.35, 1.1) * 0.42);
-      if (multi) color.lerp(thirdAccent, smoothStep(flow, 0.35, 1.1) * 0.32);
+      color.lerp(
+        secondAccent,
+        smoothStep(-flow, secondAccentBlendStart, secondAccentBlendEnd) *
+          0.42 *
+          secondAccentBlendScale,
+      );
+      if (multi) {
+        color.lerp(
+          thirdAccent,
+          smoothStep(flow, multiAccentBlendStart, multiAccentBlendEnd) *
+            0.32 *
+            multiAccentBlendScale,
+        );
+      }
       color.lerp(white, pastelBlend);
       const offset = (y * width + x) * 4;
       image.data[offset] = Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255);
@@ -474,7 +562,7 @@ async function exportOrbGlb(settings: MoodSettings) {
 
   const material = new THREE.MeshStandardMaterial({
     map: colorTexture,
-    roughness: settings.neon ? 0.48 : 0.68,
+    roughness: settings.neon ? 0.48 : 0.76,
     metalness: settings.neon ? 0.08 : 0.04,
   });
   const mesh = new THREE.Mesh(geometry, material);

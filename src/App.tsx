@@ -397,18 +397,6 @@ export default function App() {
             <div className="controls-footer">
               <div className="toggle-options">
                 <div className="setting-control">
-                  <span id="neon-label">Neon</span>
-                  <button
-                    className={`toggle ${settings.neon ? "is-on" : ""}`}
-                    role="switch"
-                    aria-checked={settings.neon}
-                    aria-labelledby="neon-label"
-                    onClick={() => update("neon", !settings.neon)}
-                  >
-                    <span>{settings.neon ? "ON" : "OFF"}</span>
-                  </button>
-                </div>
-                <div className="setting-control">
                   <span id="multi-label">Multi</span>
                   <button
                     className={`toggle ${settings.multi ? "is-on" : ""}`}
@@ -418,6 +406,18 @@ export default function App() {
                     onClick={() => update("multi", !settings.multi)}
                   >
                     <span>{settings.multi ? "ON" : "OFF"}</span>
+                  </button>
+                </div>
+                <div className="setting-control">
+                  <span id="neon-label">Neon</span>
+                  <button
+                    className={`toggle ${settings.neon ? "is-on" : ""}`}
+                    role="switch"
+                    aria-checked={settings.neon}
+                    aria-labelledby="neon-label"
+                    onClick={() => update("neon", !settings.neon)}
+                  >
+                    <span>{settings.neon ? "ON" : "OFF"}</span>
                   </button>
                 </div>
               </div>
@@ -503,9 +503,8 @@ export default function App() {
               </article>
               <article className="guide-neon">
                 <p>
-                  Neon on keeps colors vivid. Turning it off shifts colors toward cooler tones and
-                  makes them softer and more pastel; it also changes the Energy word. It never adds
-                  a fourth word.
+                  Neon on keeps colors vivid. Turning it off uses deeper, earthier shades with
+                  softer highlights; it also changes the Energy word. It never adds a fourth word.
                 </p>
               </article>
             </div>

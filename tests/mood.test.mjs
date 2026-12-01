@@ -22,11 +22,24 @@ const {
   initialSettings,
   interpretMood,
   largeSpikeResponse,
+  neonAccentHueVariation,
+  neonAccentBlendEnd,
+  neonAccentBlendScale,
+  neonAccentBlendStart,
+  neonBrightnessCeiling,
   neonBrightnessScale,
-  neonHueShiftWeight,
+  neonGlossScale,
+  neonHueFlowScale,
+  neonMultiAccentBlendEnd,
+  neonMultiAccentBlendScale,
+  neonMultiAccentBlendStart,
+  neonOffHueAnchors,
   neonPaletteHue,
+  neonSecondAccentHueOffset,
+  neonThirdAccentHueOffset,
   neonPastelBlend,
   neonSaturationScale,
+  normalizeHue,
   orbFramingRadius,
   shapeBaseRadius,
   shapeMotionResponse,
@@ -119,12 +132,31 @@ test("Neon and Multi nuance all three words without adding a fourth", () => {
     { neon: true, multi: false },
     { neon: true, multi: true },
   ].map((palette) => interpretMood(settings(50, 50, 180, palette)));
-  assert.equal(neonSaturationScale(true), 1);
-  assert.ok(neonSaturationScale(false) > 0.7 && neonSaturationScale(false) < 1);
-  assert.equal(neonBrightnessScale(true), 1);
-  assert.ok(neonBrightnessScale(false) < 0.86);
+  assert.ok(neonSaturationScale(true) < 1 && neonSaturationScale(true) > 0.97);
+  assert.ok(neonSaturationScale(false) < neonSaturationScale(true));
+  assert.ok(neonSaturationScale(false) > 0.8);
+  assert.ok(neonBrightnessScale(true) < 1 && neonBrightnessScale(true) > 0.98);
+  assert.ok(neonBrightnessScale(false) < 0.62 && neonBrightnessScale(false) > 0.6);
+  assert.ok(neonBrightnessCeiling(false) <= 0.93);
   assert.equal(neonPastelBlend(true), 0);
   assert.equal(neonPastelBlend(false), 0);
+  assert.ok(neonGlossScale(false) < neonGlossScale(true));
+  assert.ok(neonAccentBlendScale(false) < neonAccentBlendScale(true));
+  assert.ok(neonMultiAccentBlendScale(false) > 0.5);
+  assert.ok(neonMultiAccentBlendScale(false) > neonAccentBlendScale(false));
+  assert.ok(neonMultiAccentBlendScale(false) < neonMultiAccentBlendScale(true));
+  assert.ok(neonMultiAccentBlendStart(false) < neonAccentBlendStart(false));
+  assert.ok(neonMultiAccentBlendEnd(false) < neonAccentBlendEnd(false));
+  assert.ok(neonSecondAccentHueOffset(false, false) < neonThirdAccentHueOffset(false, false));
+  assert.equal(neonSecondAccentHueOffset(false, true), 0.25);
+  assert.equal(neonThirdAccentHueOffset(false, true), 0.25);
+  assert.equal(neonSecondAccentHueOffset(true, false), 0.25);
+  assert.equal(neonThirdAccentHueOffset(true, false), 0.25);
+  assert.ok(neonAccentHueVariation(false) < neonAccentHueVariation(true));
+  assert.ok(neonHueFlowScale(false, false) < neonHueFlowScale(false, true));
+  assert.ok(neonHueFlowScale(false, true) < neonHueFlowScale(true, false));
+  assert.ok(neonAccentBlendStart(false) < neonAccentBlendStart(true));
+  assert.ok(neonAccentBlendEnd(false) > neonAccentBlendEnd(true));
   assert.ok(palettes.every(({ words }) => words.length === 3));
   assert.deepEqual(
     palettes.map(({ words }) => words),
@@ -138,22 +170,38 @@ test("Neon and Multi nuance all three words without adding a fourth", () => {
   assert.equal(new Set(palettes.map(({ words }) => words.join(" · "))).size, 4);
 });
 
-test("Neon off shifts hue and stays darker with richer saturation", () => {
-  const hue = 0.1;
-  const coolHue = 210 / 360;
-  const neonOffHue = neonPaletteHue(hue, false);
-  const neonOffRedHue = neonPaletteHue(0, false);
-  const neonOffPinkHue = neonPaletteHue(hueSpectrumMax / 360, false);
-  assert.ok(Math.abs(neonPaletteHue(hue, true) - hue) < 1e-12);
-  assert.notEqual(neonOffHue, hue);
-  assert.ok(Math.abs(neonOffHue - coolHue) < Math.abs(hue - coolHue));
-  assert.equal(neonHueShiftWeight(0), 0);
-  assert.equal(neonOffRedHue, 0);
-  assert.ok(neonPaletteHue(0.01, false) < 0.02);
-  assert.ok(neonOffPinkHue > 0.8 && neonOffPinkHue < 0.9);
-  assert.notEqual(neonOffRedHue, neonOffPinkHue);
-  assert.ok(neonSaturationScale(false) > 0.7 && neonSaturationScale(false) < 1);
+test("Neon off maps hues to deeper companion colors without changing slider order", () => {
+  const hues = Array.from({ length: hueSpectrumMax + 1 }, (_, hue) => hue / 360);
+  const mappedOffHues = hues.map((hue) => neonPaletteHue(hue, false));
+  const hueDegrees = (hue) => Math.round(neonPaletteHue(hue / 360, false) * 360) % 360;
+  assert.deepEqual(neonOffHueAnchors.slice(0, -1), [
+    [0, 0],
+    [30, 25],
+    [120, 120],
+    [230, 230],
+    [270, 270],
+    [330, 318],
+  ]);
+  assert.ok(hues.every((hue) => Math.abs(neonPaletteHue(hue, true) - hue) < 1e-12));
+  assert.deepEqual([0, 30, 120, 230, 270, 330].map(hueDegrees), [0, 25, 120, 230, 270, 318]);
+  assert.ok(mappedOffHues.every((hue, index) => index === 0 || hue > mappedOffHues[index - 1]));
+  assert.ok(neonSaturationScale(true) < 1);
+  assert.ok(neonSaturationScale(false) < neonSaturationScale(true));
   assert.ok(neonBrightnessScale(false) < neonBrightnessScale(true));
+  assert.ok(neonGlossScale(false) < neonGlossScale(true));
+  assert.ok(neonAccentBlendScale(false) < neonAccentBlendScale(true));
+});
+
+test("Neon-off hue adjustment is continuous across the red wrap and slider spectrum", () => {
+  const circularDistance = (first, second) => {
+    const difference = Math.abs(first - second);
+    return Math.min(difference, 1 - difference);
+  };
+  for (let hue = 0; hue < hueSpectrumMax; hue += 1) {
+    const currentHue = neonPaletteHue(hue / 360, false);
+    const nextHue = neonPaletteHue((hue + 1) / 360, false);
+    assert.ok(circularDistance(currentHue, nextHue) <= 1.1 / 360 + 1e-12);
+  }
 });
 
 test("the full grid, hue families, and Neon/Multi modes yield 4,800 distinct three-word readings", () => {
