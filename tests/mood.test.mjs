@@ -21,6 +21,7 @@ const {
   hueSpectrumMax,
   initialSettings,
   interpretMood,
+  orderReflectionWords,
   largeSpikeResponse,
   neonAccentHueVariation,
   neonAccentBlendEnd,
@@ -34,6 +35,7 @@ const {
   neonMultiAccentBlendScale,
   neonMultiAccentBlendStart,
   neonOffPaletteHsv,
+  neonOffGreenBrightnessScale,
   neonOffHueBrightnessScale,
   neonOffPaletteStops,
   neonPaletteHue,
@@ -135,7 +137,7 @@ test("the ten-by-ten energy and shape grid contains 100 distinct word pairs", ()
   assert.equal(pairs.size, 100);
 });
 
-test("Neon and Multi nuance all three words without adding a fourth", () => {
+test("Neon and Multi change wording and Multi controls word count", () => {
   const palettes = [
     { neon: false, multi: false },
     { neon: false, multi: true },
@@ -147,7 +149,7 @@ test("Neon and Multi nuance all three words without adding a fourth", () => {
   assert.equal(neonSaturationScale(false), 1);
   assert.equal(neonBrightnessScale(true), 1);
   assert.ok(neonBrightnessScale(false) > 1 && neonBrightnessScale(false) < 2.5);
-  assert.ok(neonBrightnessCeiling(false) <= 0.93);
+  assert.ok(neonBrightnessCeiling(false) === 0.9393);
   assert.equal(neonPastelBlend(true), 0);
   assert.equal(neonPastelBlend(false), 0);
   assert.ok(neonGlossScale(false) < neonGlossScale(true));
@@ -167,14 +169,14 @@ test("Neon and Multi nuance all three words without adding a fourth", () => {
   assert.ok(neonHueFlowScale(false, true) < neonHueFlowScale(true, false));
   assert.ok(neonAccentBlendStart(false) < neonAccentBlendStart(true));
   assert.ok(neonAccentBlendEnd(false) > neonAccentBlendEnd(true));
-  assert.ok(palettes.every(({ words }) => words.length === 3));
+  assert.deepEqual(palettes.map(({ words }) => words.length), [2, 3, 2, 3]);
   assert.deepEqual(
     palettes.map(({ words }) => words),
     [
-      ["Curious", "Expressive", "Airy"],
-      ["Curious", "Sculpted", "Alert"],
-      ["Keen", "Expressive", "Alert"],
-      ["Keen", "Sculpted", "Unanchored"],
+      ["Curious", "Expressive"],
+      ["Curious", "Intentional", "Alert"],
+      ["Keen", "Expressive"],
+      ["Keen", "Intentional", "Uncertain"],
     ],
   );
   assert.equal(new Set(palettes.map(({ words }) => words.join(" · "))).size, 4);
@@ -236,7 +238,7 @@ test("Neon off uses the jewel-tone swatches and keeps the hue slider ordered", (
   );
   assert.ok(hues.every((hue) => Math.abs(neonPaletteHue(hue, true) - hue) < 1e-12));
   assert.equal(neonSaturationScale(false), 1);
-  assert.equal(neonBrightnessScale(false), 2.4);
+  assert.equal(neonBrightnessScale(false), 2.424);
   assert.ok(neonGlossScale(false) < neonGlossScale(true));
   assert.ok(neonAccentBlendScale(false) < neonAccentBlendScale(true));
 });
@@ -275,7 +277,7 @@ test("Neon-off palette hue remains smooth across the hue slider", () => {
   }
 });
 
-test("the full grid, hue families, and Neon/Multi modes yield 4,800 distinct three-word readings", () => {
+test("the full grid yields distinct two- and three-word readings", () => {
   const combinations = new Set();
   for (const neon of [false, true]) {
     for (const multi of [false, true]) {
@@ -283,15 +285,15 @@ test("the full grid, hue families, and Neon/Multi modes yield 4,800 distinct thr
         for (let shape = 0; shape <= 90; shape += 10) {
           for (let hue = 0; hue <= hueSpectrumMax; hue += 30) {
             const words = interpretMood(settings(shape, energy, hue, { neon, multi })).words;
-            assert.equal(words.length, 3);
-            assert.equal(new Set(words).size, 3);
+            assert.equal(words.length, multi ? 3 : 2);
+            assert.equal(new Set(words).size, words.length);
             combinations.add(words.join(" · "));
           }
         }
       }
     }
   }
-  assert.equal(combinations.size, 4800);
+  assert.equal(combinations.size, 2600);
 });
 
 test("shape response preserves endpoints and distinguishes every slider value", () => {
@@ -536,35 +538,59 @@ test("108 representative Energy, Shape, and Hue settings have distinct three-wor
   assert.equal(tones.size, 12);
 });
 
-test("Multi changes the Shape and Hue words without changing the three-word result shape", () => {
+test("Multi changes the Shape word and adds a Hue word", () => {
   for (let hue = 0; hue <= hueSpectrumMax; hue += 15) {
     const multi = settings(48, 72, hue, { multi: true });
     const single = settings(48, 72, hue, { multi: false });
     const multiMood = interpretMood(multi);
     const singleMood = interpretMood(single);
     assert.equal(multiMood.words.length, 3);
-    assert.equal(singleMood.words.length, 3);
+    assert.equal(singleMood.words.length, 2);
     assert.notEqual(singleMood.words[1], multiMood.words[1]);
-    assert.notEqual(singleMood.words[2], multiMood.words[2]);
+    assert.equal(singleMood.words[2], undefined);
   }
 });
 
 test("the result-page summary stays concise while describing form and motion", () => {
   const result = interpretMood(settings(50, 50, 180));
-  assert.equal(result.summary, "A keen, sculpted mood.");
+  assert.equal(result.summary, "A keen, intentional mood.");
   assert.ok(result.summary.length < result.explanation.length);
 });
 
 test("representative low- and high-activation results differ", () => {
-  assert.deepEqual(interpretMood(settings(0, 0, 220)).words, ["Hushed", "Unified", "Trusting"]);
+  assert.deepEqual(interpretMood(settings(0, 0, 220)).words, ["Reserved", "Unified", "Trusting"]);
   assert.deepEqual(interpretMood(settings(100, 100, 0)).words, [
     "Charged",
-    "Multifaceted",
+    "Nuanced",
     "Agitated",
   ]);
   assert.deepEqual(interpretMood(settings(100, 100, 60)).words, [
     "Charged",
-    "Multifaceted",
+    "Nuanced",
     "Overstimulated",
   ]);
+});
+
+test("result display prioritizes new words while preserving the canonical table order", () => {
+  assert.deepEqual(orderReflectionWords(["Calm", "Soft", "Open"], null), ["Open", "Calm", "Soft"]);
+  assert.deepEqual(orderReflectionWords(["Calm", "Bold", "Open"], ["Open", "Calm", "Soft"]), ["Bold", "Open", "Calm"]);
+  assert.deepEqual(orderReflectionWords(["Calm", "Bold", "Open"], ["Bold", "Open", "Calm"]), ["Bold", "Open", "Calm"]);
+  assert.deepEqual(orderReflectionWords(["Calm", "Soft"], ["Open", "Calm", "Bold"]), ["Soft", "Calm"]);
+});
+
+
+test("Neon-off green brightness lift is local and smoothly tapered", () => {
+  for (const hue of [0, 45, 99, 100, 140, 141, 175, 330]) {
+    assert.equal(neonOffGreenBrightnessScale(hue), 1);
+  }
+  for (const hue of [110, 130]) {
+    assert.equal(neonOffGreenBrightnessScale(hue), 1.2);
+  }
+  assert.ok(Math.abs(neonOffGreenBrightnessScale(120) - 1.236) < 1e-12);
+  for (const hue of [115, 125]) {
+    assert.ok(Math.abs(neonOffGreenBrightnessScale(hue) - 1.218) < 1e-12);
+  }
+  for (const hue of [105, 135]) {
+    assert.equal(neonOffGreenBrightnessScale(hue), 1.1);
+  }
 });

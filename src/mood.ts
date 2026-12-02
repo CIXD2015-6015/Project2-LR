@@ -16,8 +16,8 @@ export const initialSettings: MoodSettings = {
 // Keep both palettes aligned to the same hue slider range.
 export const hueSpectrumMax = 330;
 export const neonSaturationScale = (neon: boolean) => (neon ? 0.98 : 1);
-export const neonBrightnessScale = (neon: boolean) => (neon ? 1 : 2.4);
-export const neonBrightnessCeiling = (neon: boolean) => (neon ? 1 : 0.93);
+export const neonBrightnessScale = (neon: boolean) => (neon ? 1 : 2.424);
+export const neonBrightnessCeiling = (neon: boolean) => (neon ? 1 : 0.9393);
 export const neonPastelBlend = (neon: boolean) => (neon ? 0 : 0);
 export const neonGlossScale = (neon: boolean) => (neon ? 1 : 0.3);
 export const neonAccentBlendScale = (neon: boolean) => (neon ? 1 : 0.3);
@@ -45,6 +45,19 @@ export const neonOffHueBrightnessScale = (hueDegrees: number) => {
   const transitionHueLift = 0.015 * smoothProgress(55, 120) * (1 - smoothProgress(130, 145));
   const greenHueLift = 0.01 * smoothProgress(110, 120) * (1 - smoothProgress(130, 145));
   return 1 - warmHueDim - yellowHueDim + transitionHueLift + greenHueLift;
+};
+// Lift only the dark green base color without changing its hue or saturation.
+export const neonOffGreenLift = { start: 100, fullStart: 110, fullEnd: 130, end: 140, amount: 0.2 } as const;
+export const neonOffGreenPeak = { start: 110, center: 120, end: 130, amount: 0.036 } as const;
+export const neonOffGreenBrightnessScale = (hueDegrees: number) => {
+  const smooth = (start: number, end: number) => {
+    const t = Math.min(1, Math.max(0, (hueDegrees - start) / (end - start)));
+    return t * t * (3 - 2 * t);
+  };
+  const { start, fullStart, fullEnd, end, amount } = neonOffGreenLift;
+  const peak = neonOffGreenPeak;
+  return 1 + amount * smooth(start, fullStart) * (1 - smooth(fullEnd, end))
+    + peak.amount * smooth(peak.start, peak.center) * (1 - smooth(peak.center, peak.end));
 };
 export const normalizeHue = (hue: number) => ((hue % 1) + 1) % 1;
 export const interpolateHue = (from: number, to: number, amount: number) => {
@@ -201,7 +214,7 @@ const energyWords = [
   "Intense",
 ];
 const neonEnergyWords = [
-  "Hushed",
+  "Reserved",
   "Composed",
   "Luminous",
   "Focused",
@@ -225,7 +238,7 @@ const energyTraits = [
   "intense",
 ];
 const neonEnergyTraits = [
-  "hushed",
+  "reserved",
   "composed",
   "luminous",
   "focused",
@@ -254,11 +267,11 @@ const multiShapeWords = [
   "Rounded",
   "Thoughtful",
   "Flowing",
-  "Sculpted",
+  "Intentional",
   "Exploring",
   "Irregular",
-  "Pronounced",
-  "Multifaceted",
+  "Confident",
+  "Nuanced",
 ];
 const shapeTraits = [
   "steady",
@@ -278,11 +291,11 @@ const multiShapeTraits = [
   "rounded",
   "thoughtful",
   "flowing",
-  "sculpted",
+  "intentional",
   "exploring",
   "irregular",
-  "pronounced",
-  "multifaceted",
+  "confident",
+  "nuanced",
 ];
 export const tones = [
   {
@@ -334,7 +347,7 @@ export const tones = [
     name: "cyan",
     range: "165-194°",
     hueRanges: [[165, 195]],
-    words: ["Airy", "Alert", "Unanchored"],
+    words: ["Airy", "Alert", "Uncertain"],
     meaning: "lightness and alertness",
   },
   {
@@ -420,12 +433,12 @@ export function interpretMood(settings: MoodSettings) {
     .find((word) => word !== energyMood && word !== shapeMood);
   if (!hueMood)
     throw new RangeError(`No distinct hue interpretation is configured for ${tone.name}.`);
-  const words = [energyMood, shapeMood, hueMood];
+  const words = settings.multi ? [energyMood, shapeMood, hueMood] : [energyMood, shapeMood];
   const energyNuance = energyNuances[energyLevel];
   const shapeNuance = shapeNuances[shapeLevel];
   const energyTrait = (settings.neon ? neonEnergyTraits : energyTraits)[energyLevel];
   const shapeTrait = (settings.multi ? multiShapeTraits : shapeTraits)[shapeLevel];
-  const paletteMeaning = `${settings.neon ? "Neon gives the Energy word a vivid reading." : "Neon off softens the Energy reading."} ${settings.multi ? "Multi gives the Shape word a more layered reading." : "Multi off keeps the Shape reading more unified."} Both settings also shift the Hue association.`;
+  const paletteMeaning = `${settings.neon ? "Neon gives the Energy word a vivid reading." : "Neon off softens the Energy reading."} ${settings.multi ? "Multi gives the Shape word a more layered reading." : "Multi off keeps the Shape reading more unified."} When Multi is on, both settings also shift the Hue association.`;
   const summary = `A ${energyTrait}, ${shapeTrait} mood.`;
   return {
     words,
@@ -434,4 +447,15 @@ export function interpretMood(settings: MoodSettings) {
     summary,
     explanation: `At ${settings.energy}% energy, the orb feels ${energyTrait} with ${energyNuance}. At ${settings.shape}% shape, it becomes ${shapeTrait} with ${shapeNuance}. The ${tone.name} hue at ${hue}° adds ${tone.meaning}. ${paletteMeaning}`,
   };
+}
+
+// Prioritize newly introduced words on the result screen without changing table order.
+export function orderReflectionWords(words: string[], previous: string[] | null): string[] {
+  const preferred = words.length === 3 ? [words[2], words[0], words[1]] : [words[1], words[0]];
+  if (!previous) return preferred;
+  const fresh = preferred.filter((word) => !previous.includes(word));
+  if (!fresh.length) {
+    return [...previous.filter((word) => words.includes(word))];
+  }
+  return [...fresh, ...preferred.filter((word) => previous.includes(word))];
 }

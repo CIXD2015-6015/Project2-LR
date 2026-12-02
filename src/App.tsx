@@ -5,6 +5,7 @@ import {
   hueSpectrumMax,
   initialSettings,
   interpretMood,
+  orderReflectionWords,
   neonOffPaletteStops,
   tones,
   type MoodSettings,
@@ -136,6 +137,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("welcome");
   const [settings, setSettings] = useState<MoodSettings>(initialSettings);
   const [completed, setCompleted] = useState<MoodSettings>(initialSettings);
+  const [resultWords, setResultWords] = useState<string[] | null>(null);
+  const [guidePalette, setGuidePalette] = useState(0);
   const [lightMode, setLightMode] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -146,7 +149,8 @@ export default function App() {
   const saveButton = useRef<HTMLButtonElement>(null);
   const closeExportButton = useRef<HTMLButtonElement>(null);
   const active = screen === "result" ? completed : settings;
-  const mood = interpretMood(completed);
+  const interpretation = interpretMood(completed);
+  const mood = { ...interpretation, words: resultWords ?? interpretation.words };
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -171,6 +175,8 @@ export default function App() {
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   };
   const done = () => {
+    const nextWords = interpretMood(settings).words;
+    setResultWords((previous) => orderReflectionWords(nextWords, previous));
     setCompleted({ ...settings });
     navigate("result");
   };
@@ -480,45 +486,37 @@ export default function App() {
       {screen === "about" && (
         <section className="about-content enter" aria-label="How Moodprint works" key="about">
           <p className="guide-overview">
-            Energy and Shape each choose a reflection word that shifts in 10-point steps. Hue adds a
-            color association. Neon and Multi also nuance the existing words and palette; the result
-            always has three words. Read them as a personal prompt, not a diagnosis.
+            Turn how you feel into something you can see. Your settings create a short,
+            personal reflection.
           </p>
 
           <details className="about-panel about-disclosure guide-settings" open>
             <summary>
               <span className="about-summary-copy">
-                <strong>1. Shape, energy, hue and Neon</strong>
+                <strong>Explore the controls</strong>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
             <div className="about-disclosure-body about-levels">
               <article className="guide-shape">
-                <p>
-                  Adds rounded spikes, then increases their number and definition. Its reflection
-                  word shifts every 10 points as the form changes; Multi gives it a more layered or
-                  unified reading.
-                </p>
+                <h3>Shape</h3>
+                <p>Changes the orb from smooth and rounded to sharp and expressive.</p>
               </article>
               <article className="guide-energy">
-                <p>
-                  Sets the pace of the orb’s movement. Surface motion becomes more visible as Shape
-                  increases; its reflection word shifts every 10 points as Energy rises. Neon gives
-                  that word a more vivid reading.
-                </p>
+                <h3>Energy</h3>
+                <p>Controls the speed and intensity of movement.</p>
               </article>
               <article className="guide-hue">
-                <p>
-                  Sets the orb’s main color and adds a hue-family word. Multi adds a third color;
-                  with it off, the second accent remains. Multi also lets the Hue association range
-                  further from the Shape and Energy words.
-                </p>
+                <h3>Hue</h3>
+                <p>Sets the color and its emotional association.</p>
               </article>
               <article className="guide-neon">
-                <p>
-                  Neon off maps Hue across a saturated jewel-tone palette. Neon on restores brighter
-                  electric colors; it also changes the Energy word. It never adds a fourth word.
-                </p>
+                <h3>Neon</h3>
+                <p>Switches between rich jewel tones and bright electric colors.</p>
+              </article>
+              <article className="guide-multi">
+                <h3>Multi</h3>
+                <p>Adds another color and a third reflection word.</p>
               </article>
             </div>
           </details>
@@ -526,30 +524,36 @@ export default function App() {
           <details className="about-panel about-disclosure guide-combinations">
             <summary>
               <span className="about-summary-copy">
-                <strong>2. Combine shape + energy</strong>
+                <strong>Explore word combinations</strong>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
             <div className="about-disclosure-body">
               <p>
-                Energy and Shape create 100 word pairs in ten-point steps. Neon changes the Energy
-                wording, Multi changes the Shape wording, and both tune the Hue-family word. The
-                result always stays at three words. Compare all four toggle combinations below; the
-                examples use the red Hue family.
+                Shape and Energy each contribute a word. Multi adds a Hue word.
+                Choose a palette mode to explore examples using red Hue.
               </p>
+              <label className="guide-palette-label">
+                Palette
+                <select value={guidePalette} onChange={(event) => setGuidePalette(Number(event.target.value))}>
+                  {paletteModes.map((mode, index) => (
+                    <option key={mode.label} value={index}>{mode.label}</option>
+                  ))}
+                </select>
+              </label>
               <div
                 className="about-results"
                 role="region"
-                aria-label="Shape, Energy, Neon, and Multi three-word reflections"
+                aria-label="Shape and Energy reflection examples"
                 tabIndex={0}
               >
                 <table className="about-matrix">
                   <caption className="sr-only">
-                    Three-word reflections across Shape, Energy, Neon, and Multi ranges
+                    Reflection examples across Shape and Energy ranges
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col">Shape / Palette</th>
+                      <th scope="col">Shape ↓ / Energy →</th>
                       {emotionSteps.map((energy) => (
                         <th scope="col" key={energy.value}>
                           {energy.range}
@@ -558,25 +562,22 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {emotionSteps.flatMap((shape) =>
-                      paletteModes.map(({ neon, multi, label }) => (
-                        <tr key={`${shape.value}-${label}`}>
-                          <th scope="row">
-                            {shape.range} · {label}
-                          </th>
-                          {emotionSteps.map((energy) => {
-                            const words = interpretMood({
-                              shape: shape.value,
-                              energy: energy.value,
-                              hue: 0,
-                              multi,
-                              neon,
-                            }).words;
-                            return <td key={energy.value}>{words.join(" · ")}</td>;
-                          })}
-                        </tr>
-                      )),
-                    )}
+                    {emotionSteps.map((shape) => (
+                      <tr key={shape.value}>
+                        <th scope="row">{shape.range}</th>
+                        {emotionSteps.map((energy) => {
+                          const { neon, multi } = paletteModes[guidePalette];
+                          const words = interpretMood({
+                            shape: shape.value,
+                            energy: energy.value,
+                            hue: 0,
+                            multi,
+                            neon,
+                          }).words;
+                          return <td key={energy.value}>{words.join(" · ")}</td>;
+                        })}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -586,15 +587,14 @@ export default function App() {
           <details className="about-panel about-disclosure guide-hues">
             <summary>
               <span className="about-summary-copy">
-                <strong>3. Add hue’s association</strong>
+                <strong>Explore color associations</strong>
               </span>
               <span className="about-disclosure-icon" aria-hidden="true" />
             </summary>
             <div className="about-disclosure-body">
               <p>
-                Hue contributes a word from its color family. Shape and Energy set its starting
-                tone; Neon and Multi adjust that association, while also changing the Energy and
-                Shape wording respectively.
+                When Multi is on, each color family offers a reflection word.
+                Your other settings help choose which one.
               </p>
               <div className="about-tones">
                 {tones.map((tone) => (
@@ -610,8 +610,7 @@ export default function App() {
             </div>
           </details>
           <p className="about-disclaimer">
-            Read the three words together as a starting point for reflection. Their meaning is
-            personal; only you know how you really feel.
+            A personal reflection, not a diagnosis. Only you know how you really feel.
           </p>
         </section>
       )}

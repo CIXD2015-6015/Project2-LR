@@ -25,6 +25,9 @@ import {
   neonMultiAccentBlendEnd,
   neonMultiAccentBlendScale,
   neonMultiAccentBlendStart,
+  neonOffGreenBrightnessScale,
+  neonOffGreenLift,
+  neonOffGreenPeak,
   neonOffHueBrightnessScale,
   neonOffPaletteHsv,
   neonOffPaletteStops,
@@ -185,12 +188,17 @@ void main() {
   float brightnessCeiling=mix(${neonBrightnessCeiling(false)},1.,uNeon);
   float offWarmHueProgress=smoothstep(${shaderHue(neonOffWarmHueDimStart)},${shaderHue(neonOffWarmHueDimEnd)},uHue);
   float offWarmHueBrightnessScale=1.-.01*(1.-offWarmHueProgress);
-  float offBrightnessScale=${neonBrightnessScale(false).toFixed(2)};
+  float offBrightnessScale=${neonBrightnessScale(false).toFixed(3)};
   float brightnessScale=mix(offBrightnessScale,${neonBrightnessScale(true).toFixed(2)},uNeon);
   brightness=min(brightness,brightnessCeiling);
   brightness*=brightnessScale;
   brightness=min(brightness,brightnessCeiling);
   brightness*=mix(offWarmHueBrightnessScale,1.,uNeon);
+  float greenLift=smoothstep(${shaderHue(neonOffGreenLift.start)},${shaderHue(neonOffGreenLift.fullStart)},uHue)
+    *(1.-smoothstep(${shaderHue(neonOffGreenLift.fullEnd)},${shaderHue(neonOffGreenLift.end)},uHue));
+  float greenPeak=smoothstep(${shaderHue(neonOffGreenPeak.start)},${shaderHue(neonOffGreenPeak.center)},uHue)
+    *(1.-smoothstep(${shaderHue(neonOffGreenPeak.center)},${shaderHue(neonOffGreenPeak.end)},uHue));
+  brightness=min(brightness*(1.+(${shaderNumber(neonOffGreenLift.amount)}*greenLift+${shaderNumber(neonOffGreenPeak.amount)}*greenPeak)*(1.-uNeon)),brightnessCeiling);
   float saturationScale=mix(${neonSaturationScale(false).toFixed(2)},${neonSaturationScale(true).toFixed(2)},uNeon);
   float accentBlendScale=mix(${neonAccentBlendScale(false)},1.,uNeon);
   float accentBlendStart=mix(${neonAccentBlendStart(false)},${neonAccentBlendStart(true)},uNeon);
@@ -217,7 +225,7 @@ void main() {
   float accentSaturation=mix(.82,baseSaturation,.75)*saturationScale;
   float secondAccentSaturation=mix(offSecondAccent.y,accentSaturation,uNeon);
   float thirdAccentSaturation=mix(offThirdAccent.y,accentSaturation,uNeon);
-  float offBrightnessCeiling=${neonBrightnessCeiling(false).toFixed(2)};
+  float offBrightnessCeiling=${neonBrightnessCeiling(false).toFixed(4)};
   float secondAccentBrightness=min(offSecondAccent.z*offBrightnessScale,offBrightnessCeiling)
     *offWarmHueBrightnessScale;
   float thirdAccentBrightness=min(offThirdAccent.z*offBrightnessScale,offBrightnessCeiling)
@@ -425,6 +433,12 @@ function createOrbColorTexture(baseHue: number, multi: boolean, neon: boolean) {
   brightness =
     Math.min(brightness * brightnessScale, neonBrightnessCeiling(neon)) *
     (neon ? 1 : offWarmHueBrightnessScale);
+  if (!neon) {
+    brightness = Math.min(
+      brightness * neonOffGreenBrightnessScale(inputHue * 360),
+      neonBrightnessCeiling(false),
+    );
+  }
   const saturationScale = neonSaturationScale(neon);
   const saturation = baseSaturation * saturationScale;
   const neonAccentSaturation = THREE.MathUtils.lerp(0.82, baseSaturation, 0.75) * saturationScale;
