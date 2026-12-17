@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { useDialogFocus } from "./dialogFocus";
 
 type ModelPreviewProps = {
   blob: Blob;
@@ -15,17 +16,9 @@ type ModelPreviewProps = {
 
 export function ModelPreview({ blob, onClose, onDownload, suggestion }: ModelPreviewProps) {
   const host = useRef<HTMLDivElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLElement>(null);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    closeButton.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+  useDialogFocus(dialog, onClose);
 
   useEffect(() => {
     const element = host.current;
@@ -137,9 +130,11 @@ export function ModelPreview({ blob, onClose, onDownload, suggestion }: ModelPre
     <div className="model-preview-overlay">
       <section
         className="model-preview"
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby="model-preview-title"
+        tabIndex={-1}
       >
         <header className="model-preview-header">
           <div>
@@ -148,7 +143,6 @@ export function ModelPreview({ blob, onClose, onDownload, suggestion }: ModelPre
           </div>
           <button
             className="export-close"
-            ref={closeButton}
             type="button"
             aria-label="Close 3D model preview"
             onClick={onClose}

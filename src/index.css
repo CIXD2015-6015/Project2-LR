@@ -1,14 +1,33 @@
 @import url("https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700&display=swap");
 @import "tailwindcss";
 
+:root {
+  --color-surface-canvas: #0D0D0C;
+  --color-surface-panel-light: #414144;
+  --color-surface-panel-dark: #2C2C30;
+  --color-text-primary: #F5F5F4;
+  --color-text-secondary: #BCBABF;
+  --color-text-muted: #949098;
+  --color-text-control-value: #D2CFD8;
+  --color-focus-ring: #B8F4FF;
+  --color-spectrum-red: #FF354D;
+  --color-spectrum-orange: #FF8D2C;
+  --color-spectrum-yellow: #FFE84A;
+  --color-spectrum-green: #39E66E;
+  --color-spectrum-cyan: #38E5EF;
+  --color-spectrum-blue: #4267FF;
+  --color-spectrum-purple: #AA47F2;
+  --color-spectrum-pink: #FF64CD;
+}
+
 @layer base {
   html {
-    background: #0d0d0c;
+    background: var(--color-surface-canvas);
     color-scheme: dark;
   }
   body {
     min-width: 300px;
-    color: #f5f5f4;
+    color: var(--color-text-primary);
     font-family: "Satoshi", sans-serif;
     font-weight: 400;
   }
@@ -25,8 +44,9 @@
     touch-action: manipulation;
   }
   button:focus-visible,
-  input:focus-visible {
-    outline: 2px solid #b8f4ff;
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
     outline-offset: 3px;
   }
   h1:focus {
@@ -34,28 +54,28 @@
   }
   ::selection {
     background: #b592d6;
-    color: #0d0d0c;
+    color: var(--color-surface-canvas);
   }
 }
 
 .experience {
   --spectrum: linear-gradient(
     to right,
-    #ff354d 0%,
-    #ff8d2c 9.1%,
-    #ffe84a 18.2%,
-    #39e66e 36.4%,
-    #38e5ef 54.5%,
-    #4267ff 66.7%,
-    #aa47f2 81.8%,
-    #ff64cd 100%
+    var(--color-spectrum-red) 0%,
+    var(--color-spectrum-orange) 9.1%,
+    var(--color-spectrum-yellow) 18.2%,
+    var(--color-spectrum-green) 36.4%,
+    var(--color-spectrum-cyan) 54.5%,
+    var(--color-spectrum-blue) 66.7%,
+    var(--color-spectrum-purple) 81.8%,
+    var(--color-spectrum-pink) 100%
   );
   height: 100dvh;
   width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: #0d0d0c;
+  background: var(--color-surface-canvas);
 }
 .screen-about {
   grid-template-rows: auto minmax(0, 1fr);
@@ -471,7 +491,7 @@
   display: none;
 }
 .about-disclosure summary:focus-visible {
-  outline: 2px solid #b8f4ff;
+  outline: 2px solid var(--color-focus-ring);
   outline-offset: -5px;
   border-radius: 20px;
 }
@@ -778,7 +798,7 @@
 }
 .slider-title output {
   font-size: 12px;
-  color: #d2cfd8;
+  color: var(--color-text-control-value);
   font-variant-numeric: tabular-nums;
   text-shadow: 0 2px 2px #0008;
 }
@@ -938,7 +958,7 @@ input.hue-slider::-moz-range-track {
   text-shadow: 0 1px 0 #ffffff60;
 }
 .explanation {
-  color: #bcbabf;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.45;
   margin-top: 8px;
@@ -946,13 +966,13 @@ input.hue-slider::-moz-range-track {
 }
 .result-values {
   margin-top: 12px;
-  color: #bcbabf;
+  color: var(--color-text-secondary);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
 }
 .disclaimer {
-  color: #949098;
+  color: var(--color-text-muted);
   font-size: 11px;
   line-height: 1.5;
   margin: 8px 0 12px;

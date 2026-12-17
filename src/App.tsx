@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Orb, type OrbHandle } from "./Orb";
 import { ModelPreview } from "./ModelPreview";
+import { useDialogFocus } from "./dialogFocus";
 import {
   hueSpectrumMax,
   initialSettings,
@@ -147,22 +148,20 @@ export default function App() {
   const orb = useRef<OrbHandle>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
-  const closeExportButton = useRef<HTMLButtonElement>(null);
+  const exportDialog = useRef<HTMLElement>(null);
   const active = screen === "result" ? completed : settings;
   const interpretation = interpretMood(completed);
   const mood = { ...interpretation, words: resultWords ?? interpretation.words };
 
-  useEffect(() => {
-    if (!exportMenuOpen) return;
-    closeExportButton.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || exporting !== null) return;
+  useDialogFocus(
+    exportDialog,
+    () => {
       setExportMenuOpen(false);
       requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }));
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [exportMenuOpen, exporting]);
+    },
+    exporting === null,
+    exportMenuOpen && screen === "result",
+  );
 
   const update = (key: keyof MoodSettings, value: number | boolean) => {
     setSettings((previous) => ({ ...previous, [key]: value }));
@@ -619,9 +618,11 @@ export default function App() {
         <div className="export-overlay">
           <section
             className="export-menu"
+            ref={exportDialog}
             role="dialog"
             aria-modal="true"
             aria-labelledby="export-menu-title"
+            tabIndex={-1}
           >
             <header className="export-menu-header">
               <div>
@@ -631,7 +632,6 @@ export default function App() {
               </div>
               <button
                 className="export-close"
-                ref={closeExportButton}
                 type="button"
                 aria-label="Close save menu"
                 onClick={closeExportMenu}
